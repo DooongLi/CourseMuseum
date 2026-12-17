@@ -1,0 +1,253 @@
+#扩散模型基础|DDPM & DDIM|扩散模型通过逐步去噪生成图像。训练时，已知的加噪过程为每一步去噪提供监督信号。
+@38 从图像到概率分布|去噪扩散概率模型 Denoising Diffusion Probabilistic Models (DDPM)；数据分布 Data Distribution；标准高斯分布 Standard Gaussian Distribution
+把一张 RGB 图展开成一个高维向量。数据集里的每张图是空间中的一个点，而所有自然图像只集中在空间的一小部分。生成一只读书的小熊，意味着要从这个复杂的数据分布（Data Distribution）里抽出一个合理的新样本。
+标准高斯分布（Standard Gaussian Distribution）容易采样，却没有小熊的结构。去噪扩散概率模型（Denoising Diffusion Probabilistic Models，DDPM）在两者之间插入许多中间分布，每一步只破坏一点信息。训练时我们知道原图和噪声，生成时只给模型噪声，让它逐步恢复结构。
+@50 前向过程与重参数化|前向过程 Forward Process；重参数化 Reparameterization；马尔可夫链 Markov Chain；噪声调度 Noise Schedule
+在前向过程（Forward Process）中，用 β 表示每步新注入的噪声方差。给定上一时刻，下一步就与更早的历史无关，这样的序列构成马尔可夫链（Markov Chain）。各步的 β 如何变化由噪声调度（Noise Schedule）决定。各步的高斯噪声独立。
+= \alpha_t=1-\beta_t,\quad\bar\alpha_t=\prod_{i=1}^t\alpha_i,\quad x_t=\sqrt{\alpha_t}x_{t-1}+\sqrt{\beta_t}\epsilon_t
+! 单步加噪|$\beta_t$ 决定新噪声的方差，$\alpha_t$ 决定旧信号的保留比例。因为标准差是方差的平方根，所以乘在 $x_{t-1}$ 和独立标准噪声 $\epsilon_t$ 前的是根号。各步保留率连乘得到 $\bar\alpha_t$。
+展开两步后，旧噪声的方差被乘上当前的 α，再加上新方差。总和恰好等于一减去两个 α 的乘积。把采样写成均值加上标准差乘以独立标准噪声，称为重参数化（Reparameterization）。递推下去，就能直接跳到任意时刻。
+= x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon,\qquad\epsilon\sim\mathcal N(0,I)
+! 直接采样任意时刻|给定原图 $x_0$，$x_t$ 的均值是 $\sqrt{\bar\alpha_t}x_0$，每个坐标的方差是 $1-\bar\alpha_t$。$I$ 是单位矩阵，$\epsilon$ 汇总了前面所有步骤的噪声。累计保留率越接近零，原图的影响越小。
+若累计保留率为 0.36，信号系数是 0.6，噪声系数是 0.8。两者的平方和为 1。训练只需抽一个时间步，直接合成输入。
+@71 似然与证据下界 ELBO|证据下界 Evidence Lower Bound (ELBO)；似然 Likelihood；詹森不等式 Jensen’s Inequality；相对熵 Kullback–Leibler Divergence (KL)
+模型从高斯先验出发，把反向条件概率连乘起来。要得到原图的似然（Likelihood），需要积分掉所有中间状态。用已知前向链 q 作提议分布，再对对数函数应用詹森不等式（Jensen’s Inequality）。
+= \log p_\theta(x_0)=\log\mathbb E_q\left[\frac{p_\theta(x_{0:T})}{q(x_{1:T}\mid x_0)}\right]\ge\mathbb E_q\log\frac{p_\theta(x_{0:T})}{q(x_{1:T}\mid x_0)}
+! 似然的下界|$x_{1:T}$ 表示整条加噪路径。按 $q$ 抽路径时，分母抵消采样密度，所以比值的期望正好是模型给原图的概率密度。对数是凹函数，把它移入期望就得到一个可优化的下界。
+右边是证据下界（Evidence Lower Bound，ELBO）。差距等于 q 与模型给定原图后的路径后验之间的相对熵（Kullback–Leibler Divergence，KL）。将 q 用贝叶斯公式反向分解，负下界拆成终点先验匹配、中间逐步 KL 和最后的重建代价。
+= D_{\rm KL}(q(x_T|x_0)\|p(x_T))+\sum_{t=2}^T\mathbb E_q D_{\rm KL}(q(x_{t-1}|x_t,x_0)\|p_\theta(x_{t-1}|x_t))-\mathbb E_q\log p_\theta(x_0|x_1)
+! 负 ELBO 的三项|第一项比较终点噪声和先验，在前向链与先验固定时不依赖 $\theta$。求和项让只见到 $x_t$ 的网络逼近还能看到 $x_0$ 的后验。最后一项惩罚从 $x_1$ 重建原图时给出的低似然。训练希望总和越小越好。
+@86 从后验到噪声预测|后验分布 Posterior Distribution；噪声预测 Noise Prediction；均方误差 Mean Squared Error (MSE)；条件期望 Conditional Expectation
+训练时额外知道原图，所以真实的单步后验分布（Posterior Distribution）可由两个高斯相乘得到。代入前向闭式后，其均值只剩一个生成时未知的量，即合成输入用的总噪声。
+= \tilde\mu_t=\frac{1}{\sqrt{\alpha_t}}\left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon\right)
+! 反推上一步的中心|$\tilde\mu_t$ 是给定 $x_t$ 和原图时，上一状态的平均位置。先减去按本步方差加权的噪声修正，再除以 $\sqrt{\alpha_t}$ 撤销本步缩放。只退一步，所以不需要把累计噪声全部减掉。
+固定反向方差时，高斯 KL 对参数的依赖化为带权均值平方误差。用网络替换噪声并省去随时间变化的权重，就得到常用的噪声预测（Noise Prediction）目标，用均方误差（Mean Squared Error，MSE）衡量预测偏差。
+= L_{\rm simple}=\mathbb E_{x_0,t,\epsilon}\|\epsilon-\epsilon_\theta(x_t,t)\|^2
+! 训练噪声预测器|$\epsilon$ 是训练时实际加入的标准噪声，$\epsilon_\theta$ 是网络的猜测。先把各坐标的误差平方求和，再对图片、时间和噪声取平均。训练时通过调整 $\theta$ 降低这个平均误差。
+同一个带噪点可能来自许多原图。平方误差最优解给出噪声的条件期望（Conditional Expectation），这也是下一讲连接到分数函数的关键。
+@94 DDPM 反向采样|反向过程 Reverse Process；祖先采样 Ancestral Sampling；先验分布 Prior Distribution
+在反向过程（Reverse Process）中，先从标准高斯先验分布（Prior Distribution）抽出初值。从 T 倒数到 1，每一步预测噪声，代入上节均值，再加适量独立噪声。下面选用前向后验方差，最后一步方差为零。
+= x_{t-1}=\mu_\theta(x_t,t)+\sqrt{\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t}\,z,\quad z\sim\mathcal N(0,I)
+! 随机反向更新|$\mu_\theta$ 用网络预测的噪声算出上一步的中心，根号项是采样标准差，$z$ 是重新抽取的独立噪声。当 $t=1$ 时，$\bar\alpha_0=1$，随机项消失，直接输出预测中心。
+这种沿概率链逐步抽样的方法叫祖先采样（Ancestral Sampling）。每次更新后输入都变了，必须重新估计噪声。训练可以随机选步，生成却要串行调用网络。
+@112 DDIM 的跨步采样原理|去噪扩散隐式模型 Denoising Diffusion Implicit Models (DDIM)；边缘分布 Marginal Distribution；确定性采样 Deterministic Sampling
+去噪扩散隐式模型（Denoising Diffusion Implicit Models，DDIM）利用了一个性质。训练只使用各时刻给定原图的边缘分布（Marginal Distribution）。保持这些边缘不变，可以重新设计时刻之间的依赖。先反解干净样本，再沿预测噪声方向合成更早时刻的状态。
+= \hat x_0=\frac{x_t-\sqrt{1-\bar\alpha_t}\hat\epsilon}{\sqrt{\bar\alpha_t}},\quad x_s=\sqrt{\bar\alpha_s}\hat x_0+\sqrt{1-\bar\alpha_s-\sigma^2}\hat\epsilon+\sigma z,\quad s<t
+! 跨步生成|左式从当前状态扣掉估计噪声 $\hat\epsilon$，得到原图估计 $\hat x_0$。右式按目标时刻 $s$ 的比例重新混合它们。$\sigma$ 控制新噪声 $z$ 的份额，必须满足 $\sigma^2\leq 1-\bar\alpha_s$。
+取 σ 为零就得到 DDIM 的确定性采样（Deterministic Sampling）。固定初始噪声和时间表就能复现轨迹。跨越更大的时间间隔可减少调用，但预测方向在途中可能变化。下一讲用微分方程分析这种误差。
+?训练时为什么不用真的跑完前向链？|独立高斯的线性组合仍是高斯。累计系数确定条件均值和方差，一次采样就能得到相同的单时刻分布。
+#分数匹配与微分方程|Score · SDE · ODE|上一讲的噪声预测器其实学到了概率密度的局部几何。用它可以构造随机和确定性两种采样器。
+@24 分数函数与 Langevin 动力学|分数函数 Score Function；对数密度 Log Density；朗之万动力学 Langevin Dynamics
+分数函数（Score Function）是对样本坐标求对数密度（Log Density）的梯度。若密度只知道一个未归一化表达式，取对数后归一化常数会被求导消掉。
+= s(x)=\nabla_x\log p(x),\qquad x'=x+\tfrac h2s(x)+\sqrt h\,z
+! 沿分数方向采样|$s(x)$ 指向对数密度增长最快的方向。每一步从 $x$ 出发，沿分数移动并加入独立标准高斯噪声 $z$。若步长 $h$ 缩小到四分之一，定向位移缩为四分之一，随机位移的标准差缩为一半。
+高斯的分数指向中心，大小与距离成正比。只沿梯度走会挤到峰顶。朗之万动力学（Langevin Dynamics）加入标准高斯扰动，让样本也有机会访问峰的周围。
+@34 去噪分数匹配 DSM|分数匹配 Score Matching (SM)；去噪分数匹配 Denoising Score Matching (DSM)；隐式分数匹配 Implicit Score Matching (ISM)
+直接做分数匹配（Score Matching，SM）需要未知的数据分数。隐式分数匹配（Implicit Score Matching，ISM）可用分部积分把目标化为半个分数模长平方加散度的期望，但高维散度计算昂贵。去噪分数匹配（Denoising Score Matching，DSM）则给数据加高斯噪声，条件分数就可解析求出。
+= x_t=a_t x_0+b_t\epsilon,\quad\nabla_{x_t}\log q(x_t|x_0)=-\frac{x_t-a_tx_0}{b_t^2}=-\frac{\epsilon}{b_t}
+! 高斯条件分数|$a_t$ 缩放原图，$b_t>0$ 是噪声标准差。带噪点减去高斯中心得到 $b_t\epsilon$。对高斯对数密度求导，相当于把这个残差取负并除以方差，所以方向指回中心。
+对原图积分并求导，可知条件分数在给定带噪点后的平均就是边缘分数。因此用条件标签做回归，最优解也能估计真正需要的量。
+= \nabla\log p_t(x_t)=-\mathbb E[\epsilon|x_t]/b_t
+! 从噪声预测换算分数|$p_t$ 是混合所有原图之后的带噪密度。给定同一个 $x_t$，把可能的噪声按条件概率平均，再取负并除以 $b_t$，就得到它的分数。比如某一维预测均值为 0.2、噪声标准差为 0.5，对应分数就是 −0.4。
+@51 多尺度噪声与 NCSN|噪声条件分数网络 Noise Conditional Score Network (NCSN)；退火朗之万动力学 Annealed Langevin Dynamics
+低噪声保留细节，两个峰之间却几乎没有训练样本。高噪声让不同峰相互重叠，便于估计全局方向。噪声条件分数网络（Noise Conditional Score Network，NCSN）用同一个网络接收不同噪声尺度。
+退火朗之万动力学（Annealed Langevin Dynamics）先在大噪声层多次更新，再逐层减小噪声和步长。DDPM 的信号会衰减，原始加性噪声方案保留信号幅度，换算分数时要用各自的噪声标准差。
+@69 连续极限与反向 SDE|随机微分方程 Stochastic Differential Equation (SDE)；维纳过程 Wiener Process；漂移 Drift；方差保持 Variance Preserving (VP)；方差爆炸 Variance Exploding (VE)
+维纳过程（Wiener Process）在长度为 h 的区间内增量服从方差为 h 的高斯。把前向步长缩小，得到随机微分方程（Stochastic Differential Equation，SDE）。其中漂移（Drift） f 描述平均移动，扩散系数 g 控制随机波动。以下假设 g 只依赖时间。
+= dx=f(x,t)dt+g(t)dW_t
+! 前向随机微分方程|在很短的正时间间隔 $dt$ 内，平均位移约为 $f\,dt$。维纳增量 $dW_t$ 的每维方差是 $dt$，乘上 $g$ 后变成 $g^2dt$。因此可分别设计信号如何衰减和噪声如何积累。
+方差保持（Variance Preserving，VP）型方程取漂移为负的半个 β 乘 x，扩散系数为 β 的平方根，使单位方差保持不变。方差爆炸（Variance Exploding，VE）型方程取零漂移，按噪声方差的增长率设置扩散强度。sub-VP 进一步削弱 VP 的随机项。
+= dx=[f-g^2\nabla\log p_t]dt+g\,d\bar W_t,\qquad dt<0
+! 反向随机微分方程|$p_t$ 是当前时刻的边缘密度，$d\bar W_t$ 是反向维纳增量。若向过去走 $h>0$，则 $dt=-h$，分数项贡献 $+hg^2\nabla\log p_t$，把样本推向更可能出现的位置。
+反向积分时步长为负，减分数项产生朝高密度方向的位移。离散模拟时随机增量的标准差用步长绝对值开根号。
+@105 概率流 ODE|概率流常微分方程 Probability Flow Ordinary Differential Equation (PF-ODE)；福克–普朗克方程 Fokker–Planck Equation
+福克–普朗克方程（Fokker–Planck Equation）描述密度随时间的变化。利用密度乘分数等于密度梯度，把扩散项合并进通量，就得到连续性方程。
+= \partial_t p=-\nabla\cdot(fp)+\tfrac12g^2\Delta p=-\nabla\cdot[(f-\tfrac12g^2s)p]
+! 把扩散改写为通量|$\partial_t p$ 表示固定位置的密度变化，$\Delta p$ 汇总各方向的二阶导数。用 $s=\nabla\log p$ 得到 $ps=\nabla p$，于是 $\Delta p=\nabla\cdot(ps)$，两个密度变化项就能合并。
+= \frac{dx}{dt}=f-\tfrac12g^2s
+! 确定性采样速度|右边的 $f$ 是前向漂移，$s$ 是当前分数，$g$ 控制扩散强度。沿这个速度从噪声端反向积分时，无需再抽新噪声。系数 $\tfrac12$ 来自密度方程的扩散项。
+上式给出的粒子运动规律称为概率流常微分方程（Probability Flow Ordinary Differential Equation，PF-ODE）。在分数精确时，两种动力学的各时刻边缘相同，单条轨迹可以不同。直接删去反向 SDE 的随机项会漏掉系数的变化。
+@116 求解器与计算预算|函数评估次数 Number of Function Evaluations (NFE)；欧拉法 Euler Method；四阶龙格–库塔法 Fourth-Order Runge–Kutta Method (RK4)；信噪比 Signal-to-Noise Ratio (SNR)
+欧拉法（Euler Method）沿当前切线走一步，只调用一次网络。经典四阶龙格–库塔法（Fourth-Order Runge–Kutta Method，RK4）在一步内取四次斜率。比较算法应固定函数评估次数（Number of Function Evaluations，NFE），例如 20 次 Euler 与 5 次 RK4。
+DPM-Solver 利用扩散 ODE 的半线性结构。令 λ 为信噪比（Signal-to-Noise Ratio，SNR）的自然对数的一半，用积分因子精确处理线性部分，再近似剩余积分中的噪声网络。
+= \lambda_t=\log(a_t/b_t),\quad x_t=\frac{a_t}{a_s}x_s-a_t\int_{\lambda_s}^{\lambda_t}e^{-\lambda}\epsilon_\theta(x_\lambda,\lambda)d\lambda
+! 求解器实际近似的部分|$a_t$ 和 $b_t$ 分别是信号和噪声系数。第一项把起点 $x_s$ 按信号比例缩放，积分项累计沿途的网络修正。改用 $\lambda$ 作时间坐标后，求解器只需在少数位置估计噪声预测随时间的变化。
+确定性速度场可以搬运概率分布。下一讲的流匹配直接学习这个速度场。
+?反向 SDE 和概率流 ODE 用同一个初值会走同一条路径吗？|通常不会。前者还会抽取随机增量，后者在给定初值后确定。理论保证的是边缘分布一致。
+#流匹配与整流|Flow Matching|从这一讲起，流匹配中的时间从噪声 0 走向数据 1。我们直接学习粒子每一刻应该怎样移动。
+@29 轨迹、流与概率路径|轨迹 Trajectory；概率路径 Probability Path；速度场 Velocity Field；散度 Divergence；连续性方程 Continuity Equation
+单个样本随时间走出的曲线叫轨迹（Trajectory）。把所有初值送到当前时刻的映射组成流。所有粒子在某一刻的位置分布构成概率路径（Probability Path）的一帧。
+= \dot x_t=v_t(x_t),\qquad\partial_t p_t+\nabla\cdot(p_tv_t)=0
+! 同一运动的两个视角|$\dot x_t$ 是单个样本的瞬时速度。$p_t v_t$ 是概率通量，表示有多少概率质量在移动。某处通量散度为正，流出多于流入，因此该处的密度随时间下降。
+左式用速度场（Velocity Field）描述单个粒子的运动，右式是连续性方程（Continuity Equation）。小区域内质量的减少等于净流出量。要算的是密度乘速度的散度（Divergence）。即使速度处处相同，高密度区平移经过时局部质量仍会改变。分数描述密度朝哪边增长，速度描述粒子实际朝哪边运动。
+@44 为一对端点画直线|线性插值 Linear Interpolation；条件概率路径 Conditional Probability Path；条件向量场 Conditional Vector Field
+从高斯抽 z，从训练集抽 y。对两个端点做线性插值（Linear Interpolation）。固定目标 y 后，把每个噪声点沿直线送往它。沿这条条件概率路径（Conditional Probability Path），各时刻的分布是逐渐收缩的高斯，终点收成一个点。
+= x_t=(1-t)z+ty,\quad\dot x_t=y-z=\frac{y-x_t}{1-t}\quad(t<1)
+! 端点决定直线速度|$z$ 是起点噪声，$y$ 是目标数据。时间从 0 走到 1，两者权重此消彼长。用剩余位移 $y-x_t$ 除以剩余时间 $1-t$，正好得到恒定速度 $y-z$。
+例如 z 为 −2、y 为 4，中点在 1，整段速度为 6。给定目标后，这个速度对每个位置的取值定义了条件向量场（Conditional Vector Field）。训练时直接用端点差，避免在靠近终点时除以很小的数。
+@57 条件流匹配 CFM|流匹配 Flow Matching (FM)；条件流匹配 Conditional Flow Matching (CFM)；边缘向量场 Marginal Vector Field
+流匹配（Flow Matching，FM）需要学会在没有目标 y 的情况下预测速度。对所有可能经过同一位置的配对，按其后验概率平均速度。这样得到的边缘向量场（Marginal Vector Field）恰好保留总通量。
+= v_t(x)=\mathbb E[y-z\mid x_t=x],\quad L_{\rm CFM}=\mathbb E\|v_\theta(x_t,t)-(y-z)\|^2
+! 用配对速度训练|左式中的 $v_t(x)$ 是所有经过位置 $x$ 的配对速度的条件平均。训练时右式每次只拿一对端点监督网络 $v_\theta$。平方损失的最优预测正是这个条件平均。
+条件流匹配（Conditional Flow Matching，CFM）可以直接使用配对标签。将预测误差拆成预测与条件均值的差、条件均值与标签的差。交叉项条件期望为零，第二项与参数无关。所以拟合容易得到的配对速度与拟合边缘速度有相同梯度。
+@71 从训练到采样|推理 Inference；数值积分 Numerical Integration；步长 Step Size
+训练反复抽取端点和时间，插值后回归端点差。推理（Inference）只抽一次噪声，用网络给出的局部速度做数值积分（Numerical Integration），每次前进一个步长（Step Size） h。
+= x_{t+h}=x_t+h\,v_\theta(x_t,t)
+! 欧拉更新|在长度为 $h$ 的小区间内，把网络给出的速度近似看作常数。速度乘时间就是位置增量。例如当前位置为 1、速度为 3、步长为 0.1，更新后位置为 1.3。
+两条配对直线可能相交，局部平均后的方向会变。即使训练标签来自直线，学出的 ODE 路径仍可能弯曲，一次 Euler 更新就可能越过目标。
+@85 Rectified Flow 与 Reflow|整流流 Rectified Flow；再整流 Reflow；直线度 Straightness
+先训练第一版整流流（Rectified Flow），再用它把每个初始噪声送到生成终点。保存这批有对应关系的端点，在新配对之间重新做直线回归。这种重新配对再训练的过程称为再整流（Reflow），能减少方向冲突。
+= S=\mathbb E\int_0^1\|\dot x_t-(x_1-x_0)\|^2dt
+! 路径偏离匀速直线的程度|时间区间长度为 1，所以端点差 $x_1-x_0$ 就是平均速度。$S$ 把各时刻偏离平均速度的平方沿路径积分，再对样本求平均。即使路径笔直，忽快忽慢也会使它大于零。
+这个直线度（Straightness）指标比较瞬时速度和全程平均速度。越小，越适合少步积分。生成配对本身要付出多步采样成本，第六讲会把它与蒸馏结合。
+@95 三种训练目标的换算|随机插值 Stochastic Interpolants；速度预测 Velocity Prediction；数据预测 Data Prediction
+统一写成数据 y 和噪声 z 的线性组合。对时间求导得到速度，对位置求对数密度梯度得到分数。以下所有条件期望都给定当前状态。
+= x_t=a_ty+b_tz,\quad v_t=a'_t\mathbb E[y|x_t]+b'_t\mathbb E[z|x_t],\quad s_t=-\mathbb E[z|x_t]/b_t
+! 统一三个预测目标|$y$ 是数据，$z$ 是独立标准高斯噪声，撇号表示对时间求导。按系数的导数组合两个条件均值就得到速度。分数只需噪声均值和非零的 $b_t$。这解释了同一个预测器为何能服务于不同采样器。
+在系数非零的内部时刻，知道噪声预测就能反解数据预测（Data Prediction），再得到速度预测（Velocity Prediction）。随机插值（Stochastic Interpolants）框架允许更一般的路径。比较论文时先核对端点、系数和损失权重。
+?为什么不能给每个初始噪声随机指定一张真图并在一步内准确预测？|独立配对时，起点看不出目标是谁。平方误差回归会平均目标。逐步积分让速度随位置改变，Reflow 则改变配对关系。
+#潜空间与条件生成|VAE · CLIP · CFG|生成“一只读书的小熊”需要三个环节。编码器压缩图像，文本模型表示提示词，条件引导在采样时调节文字对图像的影响。
+@37 从自编码器到 VAE|自编码器 Autoencoder (AE)；变分自编码器 Variational Autoencoder (VAE)；编码器 Encoder；解码器 Decoder
+卷积编码器（Encoder）逐层下采样，解码器（Decoder）再恢复像素。普通自编码器（Autoencoder，AE）只要求重建准确，编码之间的空隙未必能解码出合理图像。变分自编码器（Variational Autoencoder，VAE）为每张图预测一个分布，通过重参数化让梯度穿过采样。
+= z=\mu_\phi(x)+\sigma_\phi(x)\odot\epsilon,\quad\epsilon\sim\mathcal N(0,I)
+! 让采样可求导|编码器参数 $\phi$ 决定均值 $\mu_\phi$ 和标准差 $\sigma_\phi$。先抽与参数无关的 $\epsilon$，再逐元素相乘并平移，得到潜变量 $z$。反向传播可以沿缩放和平移回到编码器。
+= -{\rm ELBO}=\mathbb E_{q_\phi}[-\log p_\psi(x|z)]+D_{\rm KL}(q_\phi(z|x)\|\mathcal N(0,I))
+! VAE 的重建与正则|$q_\phi$ 表示编码器给出的潜变量分布，$p_\psi$ 描述解码器从潜变量还原图像的概率模型。最小化第一项鼓励准确重建，最小化第二项让每张图的编码分布接近标准高斯。
+第一项保留内容，第二项约束编码分布。与第一讲对照，这次隐藏变量是压缩表示，推断分布也需要学习。
+@58 潜空间扩散 LDM|潜扩散模型 Latent Diffusion Model (LDM)；潜空间 Latent Space；重建损失 Reconstruction Loss；感知损失 Perceptual Loss；对抗损失 Adversarial Loss
+像素平方误差容易平均掉不确定的纹理。感知损失（Perceptual Loss）比较预训练网络的特征，对抗损失（Adversarial Loss）让判别器监督局部真实感。结合重建损失（Reconstruction Loss）和 KL 正则，可以在压缩率与细节间取舍。
+训练潜扩散模型（Latent Diffusion Model，LDM）时，先训练编解码器，再把真实图编码成潜变量，在潜空间（Latent Space）训练扩散或流模型。文生图推理从潜空间噪声开始，最后只需解码一次。宽高各缩小 8 倍，空间位置只剩 1/64，通道数还需另算。编码时丢失的小字细节也会限制最终质量。
+@92 Transformer 与 ViT|视觉变换器 Vision Transformer (ViT)；自注意力 Self-Attention；交叉注意力 Cross-Attention；查询、键、值 Query, Key, Value (QKV)；因果掩码 Causal Mask
+文本经分词、嵌入和位置编码变成序列。注意力涉及查询、键、值（Query, Key, Value，QKV）三组向量，用 Q 和 K 的相似度给 V 加权。除以键维度的平方根可控制点积尺度。
+= {\rm Attn}(Q,K,V)={\rm softmax}(QK^\top/\sqrt{d_k})V
+! 注意力如何读取信息|$QK^\top$ 比较每个查询和所有键，$d_k$ 是键的维度。按行做 softmax 后权重和为 1，再用这些权重混合 $V$ 的各行。因此某个词越匹配当前图像块，它的值向量贡献通常越大。
+编码器自注意力（Self-Attention）让词彼此读取信息。自回归解码器对右移输入施加因果掩码（Causal Mask），交叉注意力（Cross-Attention）从另一序列取键和值。视觉变换器（Vision Transformer，ViT）把图切成小块并线性投影，加位置向量，用 CLS 或池化聚合全图。
+@118 CLIP 的图文对齐机制|对比语言图像预训练 Contrastive Language–Image Pretraining (CLIP)；对比学习 Contrastive Learning；交叉熵 Cross-Entropy；温度 Temperature
+对比语言图像预训练（Contrastive Language–Image Pretraining，CLIP）用对比学习（Contrastive Learning）对齐两种模态。将一批 N 对图文分别编码并归一化。相似度矩阵的对角线是真实配对。按行让每张图认出描述，按列让每段描述认出图片，两个交叉熵（Cross-Entropy）取平均。
+= S_{ij}=u_i^\top w_j/\tau,\quad L=-\frac1{2N}\sum_i\left(\log\frac{e^{S_{ii}}}{\sum_j e^{S_{ij}}}+\log\frac{e^{S_{ii}}}{\sum_j e^{S_{ji}}}\right)
+! 双向图文匹配|$u_i$ 是第 $i$ 张图的单位向量，$w_j$ 是第 $j$ 段文字的单位向量，$\tau$ 是温度。两个分数分别表示从图找对文字、从文字找对图的概率。对 $N$ 对样本的两个方向取平均负对数，配对越准，损失越低。
+温度（Temperature）越低，概率越集中在高相似度项。大批量带来更多负例，也会把语义相近的描述当成负例。全局相似并不保证小熊真的在读书。
+@136 分类器引导|分类器引导 Classifier Guidance (CG)；条件分数 Conditional Score
+分类器引导（Classifier Guidance，CG）的依据来自贝叶斯公式。对公式两边取对数，再对带噪图求梯度。条件分数（Conditional Score）比无条件分数多一项，指向更容易被识别为目标类别的区域。
+= \nabla_x\log p_t(x|c)=\nabla_x\log p_t(x)+\nabla_x\log p_t(c|x)
+! 条件如何改变分数|$c$ 是目标条件，$x$ 是带噪图。贝叶斯公式中的 $p_t(c)$ 与图像坐标无关，求梯度后消失。因此只需在无条件分数上加一个分类器梯度，就能朝更符合条件的方向移动。
+可以保留原生成器，但需要分类器能处理不同噪声水平，还要在采样时对输入求梯度。对开放式文本条件，单独训练分类器很麻烦。
+@145 无分类器引导 CFG|无分类器引导 Classifier-Free Guidance (CFG)；引导强度 Guidance Scale；条件丢弃 Conditioning Dropout
+无分类器引导（Classifier-Free Guidance，CFG）在训练时采用条件丢弃（Conditioning Dropout），随机将提示词替换为空条件，让同一个模型兼学带提示词和空提示词的预测。采样时把二者差值视作文字带来的修正。
+= \hat\epsilon=\epsilon_\theta(x_t,t,\varnothing)+w[\epsilon_\theta(x_t,t,c)-\epsilon_\theta(x_t,t,\varnothing)]
+! 调节提示词的作用|$\varnothing$ 表示空条件。先算出有条件预测相对空条件预测改变了多少，再把差值乘 $w$ 加回基线。例如某一维的两个预测分别为 0.5 和 0.2，当 $w=2$ 时结果是 0.8。
+用 w 控制引导强度（Guidance Scale）。按这里的约定，0 表示无条件，1 恢复普通条件预测，大于 1 则外推。权重过大可能牺牲多样性、出现过饱和。每步通常要算两个分支。下一讲看条件如何进入网络内部。
+?CLIP 和 CFG 分别负责什么？|CLIP 学习图文表示，可以提供条件。CFG 在采样时调节条件对预测的影响，也可以搭配其他文本编码器。
+#生成网络架构|U-Net · DiT · RoPE|训练目标规定要预测什么，网络架构决定如何整合空间、时间和文字。沿着一个带噪潜变量走完一次网络前向计算。
+@37 U-Net 的多尺度路径|感受野 Receptive Field；跳跃连接 Skip Connection；下采样 Downsampling；上采样 Upsampling；时间步嵌入 Timestep Embedding
+浅层卷积看到毛发和边缘，连续下采样（Downsampling）扩大感受野（Receptive Field），让深层能判断熊掌和书的位置。上采样（Upsampling）时拼接同尺度编码特征，跳跃连接（Skip Connection）帮助恢复定位信息。
+用多频正余弦将噪声时间编码为时间步嵌入（Timestep Embedding），再送入残差块。相同的纹理在低噪声时可能需要保留，在高噪声时可能只是随机扰动。图像特征作查询、文本作键和值的交叉注意力负责引入提示词。
+@48 DiT 的切块与投影|扩散变换器 Diffusion Transformer (DiT)；图像块 Patch；切块 Patchify；词元 Token
+扩散变换器（Diffusion Transformer，DiT）首先对潜变量做切块（Patchify），得到互不重叠的图像块（Patch）。把每块展平，投影为一个词元（Token），加上位置编码。与分类 ViT 相比，生成需要保留每个位置的输出。
+= N=HW/P^2,\quad (H,W,C)\to(N,P^2C)\to(N,D)
+! 从网格到序列|$H,W,C$ 分别是高、宽和通道数。假设高宽都能被块边长 $P$ 整除，每块有 $P^2C$ 个数，一共 $N$ 块。线性投影只把每块的特征长度改成 $D$，块数保持不变。
+例如 32 × 32 × 4 的潜变量，块边长取 2 得到 256 个长度为 16 的向量。若块边长减半，序列长度增至四倍，全注意力矩阵增至十六倍。
+@72 adaLN-Zero 的条件注入机制|自适应层归一化 Adaptive Layer Normalization (adaLN)；零初始化 Zero Initialization；门控 Gating；残差连接 Residual Connection
+自适应层归一化（Adaptive Layer Normalization，adaLN）让条件决定如何调整特征。时间和类别嵌入合并为条件 c，经小网络产生逐通道缩放、偏移和门控（Gating）系数。对自注意力与前馈层分别做一次。
+= u=(1+\gamma(c))\odot{\rm LN}(h)+\beta(c),\qquad h'=h+g(c)\odot F(u)
+! 条件如何控制残差块|先对输入特征 $h$ 做层归一化，再用条件 $c$ 产生的 $\gamma$ 和 $\beta$ 调整幅度与偏移。$F$ 表示注意力或前馈分支，$g$ 控制各通道加回多少。若 $g=0$，输出就等于输入。
+对门控系数做零初始化（Zero Initialization）后，残差连接（Residual Connection）让整个块起初近似恒等映射。训练逐步学会按条件开放分支。与在序列中插入条件 token 相比，这种方式直接调制所有位置。
+@111 从单步预测到完整图像|还原图像块 Unpatchify；线性投影 Linear Projection；采样器 Sampler
+多层 DiT 之后，用线性投影（Linear Projection）把每个 token 映射回对应块的输出维度。接下来要还原图像块（Unpatchify），按原位置把它们拼回网格。若同时学习方差，输出还需附加通道。
+网络只完成一次预测。采样器（Sampler）根据第一至三讲的更新规则得到下一时刻的潜变量，再重新切块并输入同一个网络。最后一次更新后才交给 VAE 解码。
+@134 MM-DiT 与联合注意力|多模态扩散变换器 Multimodal Diffusion Transformer (MM-DiT)；联合注意力 Joint Attention；双流 Double Stream；单流 Single Stream
+把“棕色、蓬松、正在读书”压成单个条件向量，可能丢掉修饰关系。多模态扩散变换器（Multimodal Diffusion Transformer，MM-DiT）保留每个文本 token，让图像和文字的查询、键、值沿序列维拼接，统一计算注意力，再拆回两路。
+双流（Double Stream）架构如课件中的 SD3 为模态保留各自参数。单流（Single Stream）共享更多变换，混合架构可先分别处理再共享。联合注意力（Joint Attention）允许文字也读取图像信息。
+@162 从绝对位置到二维 RoPE|旋转位置嵌入 Rotary Position Embedding (RoPE)；轴向旋转位置嵌入 Axial RoPE；绝对位置嵌入 Absolute Positional Embedding
+没有位置线索时，自注意力无法从 token 集合推断书在熊的哪一侧。绝对位置嵌入（Absolute Positional Embedding）直接加到输入。旋转位置嵌入（Rotary Position Embedding，RoPE）按位置旋转查询和键，利用旋转矩阵的性质让点积依赖相对位移。
+= (R_mq)^\top R_nk=q^\top R_{n-m}k
+! 旋转如何编码相对位置|$q,k$ 是查询和键，$R_m,R_n$ 是对应位置的旋转矩阵。转置相当于反向旋转，所以两次旋转合成位置差 $n-m$。若两个位置同时右移一格，保持内容不变时点积也不变。
+轴向旋转位置嵌入（Axial RoPE）把通道分给横纵坐标，混合方向让同一频率感受两个轴。换分辨率时可把坐标缩放回参考范围。多模态位置设计还要协调一维词序与二维网格，避免位置冲突。
+?图像宽高同时翻倍，块大小不变，注意力矩阵多大？|块数变成四倍，查询和键都变成四倍，矩阵元素数变成十六倍。其他层的计算未必按相同比例增长。
+#训练、对齐与蒸馏|Training & Distillation|同一个网络可以用不同目标训练。先决定模型在哪些任务上花算力，再决定如何对齐偏好、保留主体和减少采样步数。
+@31 参数化与时间采样|损失参数化 Loss Parameterization；时间步采样 Timestep Sampling；对数几率正态分布 Logit-Normal Distribution
+对同一个带噪输入，选择预测原图、噪声还是速度，会改变损失参数化（Loss Parameterization）。由第一讲的反解式，相同的噪声误差在低信噪比时会放大成更大的原图误差。
+= x_t=a_tx_0+b_t\epsilon,\qquad\|\hat x_0-x_0\|^2=\frac{b_t^2}{a_t^2}\|\hat\epsilon-\epsilon\|^2
+! 预测目标改变误差权重|固定 $x_t$，当 $a_t\ne0$ 时，用预测噪声反解原图，误差幅度会乘上 $|b_t/a_t|$。例如噪声系数是信号系数的 3 倍，原图平方误差就是噪声平方误差的 9 倍。
+做时间步采样（Timestep Sampling）时，均匀抽取时间并不保证每类难度都得到足够训练。把正态变量经 sigmoid 映射到单位区间得到对数几率正态分布（Logit-Normal Distribution），调均值和方差能集中训练中间时刻。高分辨率存在更多冗余，常向更强噪声移动。先核对时间方向。
+@38 表征对齐 REPA|表征对齐 Representation Alignment (REPA)；余弦相似度 Cosine Similarity
+如果生成网络还要从零学会识别图中物体，早期训练会很慢。表征对齐（Representation Alignment，REPA）用冻结视觉编码器读取干净图像，将生成器中间层的带噪块特征投影到教师空间，用余弦相似度（Cosine Similarity）逐位置衡量两组特征的方向是否一致。
+= L=L_{\rm gen}+\lambda\,\mathbb E_i[1-\cos(P(h_i),f_i(x_0))]
+! 让中间特征对齐教师|$L_{\rm gen}$ 是原有生成损失，$P$ 把学生第 $i$ 个位置的特征 $h_i$ 投影到教师特征 $f_i(x_0)$ 所在的空间。两者同向时余弦为 1，这一位置的附加损失为零。$\lambda$ 控制对齐权重。
+教师只在训练时提供语义监督。让后层仍能专注纹理，避免要求所有层都模仿理解模型。
+@48 预训练与课程学习|预训练 Pre-training；课程学习 Curriculum Learning；数据混合 Data Mixture；监督微调 Supervised Fine-Tuning (SFT)
+在预训练（Pre-training）阶段，数据混合（Data Mixture）决定模型见过哪些语言、构图和风格。采用课程学习（Curriculum Learning）时，先用低分辨率与简单比例学习布局，再逐渐引入高清、多比例和复杂文字。按长宽比分桶能减少同批次填充，切块后序列长度仍会影响显存。
+监督微调（Supervised Fine-Tuning，SFT）继续在精选图文上训练。若描述漏掉了书的颜色，模型很难学到对应关系。改写提示词也能补足信息，但应检查是否改变用户意图。
+@64 从奖励到偏好优化|奖励反馈学习 Reward Feedback Learning (ReFL)；流模型组相对策略优化 Flow Group Relative Policy Optimization (Flow-GRPO)；直接偏好优化 Direct Preference Optimization (DPO)
+奖励反馈学习（Reward Feedback Learning，ReFL）把可微奖励通过后段去噪结果传回生成器。流模型组相对策略优化（Flow Group Relative Policy Optimization，Flow-GRPO）对一个提示采多张图，以组内相对奖励估计优势，通过随机采样策略更新，提高高分结果的概率。
+将直接偏好优化（Direct Preference Optimization，DPO）用于扩散模型，就得到 Diffusion-DPO。它使用同一条件下的胜负图对，让模型相对参考模型更偏向赢家，以扩散去噪损失近似相关似然差。偏好标签可以来自人或模型，奖励偏差也会被放大。
+@72 DreamBooth 与 LoRA|主体驱动生成 Subject-Driven Generation；低秩适配 Low-Rank Adaptation (LoRA)；先验保持 Prior Preservation
+DreamBooth 用于主体驱动生成（Subject-Driven Generation）。它用少量主体图和稀有标识词建立联系，例如让特定小熊出现在不同场景。类先验保持（Prior Preservation）可缓解把所有小熊都画成同一只的问题。
+= W'=W+\frac{\alpha}{r}BA,\quad B\in\mathbb R^{m\times r},\quad A\in\mathbb R^{r\times n}
+! 只学习低秩改动|原矩阵 $W$ 有 $mn$ 个参数。用两个窄矩阵相乘得到同形状的更新，秩最多为 $r$，只需训练 $r(m+n)$ 个参数。$\alpha/r$ 调节更新强度，合并后得到 $W'$。
+低秩适配（Low-Rank Adaptation，LoRA）冻结原权重，只训练低秩增量。方阵边长 1024、秩为 8 时，只需训练 16,384 个参数。它与主体微调可以组合使用。
+@96 从多步教师到少步学生|渐进蒸馏 Progressive Distillation；一致性模型 Consistency Models；教师模型 Teacher Model；学生模型 Student Model
+渐进蒸馏（Progressive Distillation）让学生模型（Student Model）用一步追上教师模型（Teacher Model）的两步，再把学生变成下一轮教师，反复减半。InstaFlow 先用第三讲的 Reflow 拉直路径，再学习一步到终点。两者都要为教师生成目标付费。
+一致性模型（Consistency Models）让同一条概率流 ODE 上不同时间的点预测同一个近数据端点，并用边界条件防止常数解。可以用教师求相邻点，也可以直接做一致性训练。
+= F_\theta(x_t,t)\approx F_{\rm target}(x_s,s),\qquad F_\theta(x_\delta,\delta)=x_\delta
+! 同一轨迹预测同一终点|$x_t$ 和 $x_s$ 位于同一条轨迹上。学生 $F_\theta$ 应给出与目标网络一致的结果。$\delta$ 是接近数据端的最小时间，此时要求模型原样返回输入，排除所有样本都输出同一常量的解。
+@136 匹配分布与对抗蒸馏|分布匹配蒸馏 Distribution Matching Distillation (DMD)；对抗扩散蒸馏 Adversarial Diffusion Distillation (ADD)；潜空间对抗扩散蒸馏 Latent Adversarial Diffusion Distillation (LADD)
+逐样本回归会惩罚另一张同样合理的图。分布匹配蒸馏（Distribution Matching Distillation，DMD）改为匹配生成与真实分布，在加噪空间用教师分数及学生分布的分数估计差异，推动样本进入真实分布相对更密集的区域。
+对抗扩散蒸馏（Adversarial Diffusion Distillation，ADD）结合教师蒸馏与真假判别，补足局部质感。潜空间对抗扩散蒸馏（Latent Adversarial Diffusion Distillation，LADD）在潜空间借助教师特征判别，减少反复解码。要确认加速是否值得，还需同时测延迟、画质与语义遵循。
+?减少参数与减少步数有什么区别？|LoRA 主要降低可训练参数和适配存储成本。蒸馏减少推理时重复调用网络的次数，即使学生与教师一样大也可以加速。
+#生成质量评估|Metrics & Benchmarks|小熊画得逼真、确实在看书、和参考图里是同一只熊，这三个判断需要不同证据。先选问题，再选指标。
+@36 人类偏好与 Elo|人类偏好 Human Preference；成对比较 Pairwise Comparison；胜率 Win Rate；埃洛评分 Elo Rating
+衡量人类偏好（Human Preference）时，绝对打分容易受个人尺度影响，二元好坏又损失细粒度信息。给定同一提示词做盲测式成对比较（Pairwise Comparison）更直观，但只看胜率（Win Rate）会奖励经常碰上弱对手的模型。埃洛评分（Elo Rating）把对手强弱也纳入计算。
+= E_A=\frac1{1+10^{(R_B-R_A)/400}},\qquad R'_A=R_A+K(S_A-E_A)
+! 按结果的意外程度更新评分|$R_A,R_B$ 是赛前评分。先用差值计算 A 的预期得分 $E_A$，再用实际得分 $S_A$ 减去预期。结果为正就涨分，$K$ 决定调整幅度。强者战胜弱者时涨分较少。
+胜、平、负分别记 1、0.5、0。同分双方预期各半，若 K 为 32，赢家加 16 分。爆冷时变化更大。实际评测要平衡对手、随机左右顺序，并区分审美和指令遵循。
+@52 无配对参考时的 FID|弗雷歇 Inception 距离 Fréchet Inception Distance (FID)；协方差矩阵 Covariance Matrix
+计算弗雷歇 Inception 距离（Fréchet Inception Distance，FID）时，采集真实图集与生成图集，用同一个 Inception 编码器提特征，分别估计均值和协方差矩阵（Covariance Matrix）。用高斯近似比较两组分布，距离越小越接近。
+= {\rm FID}=\|\mu_r-\mu_g\|^2+{\rm tr}\left(C_r+C_g-2(C_r^{1/2}C_gC_r^{1/2})^{1/2}\right)
+! 比较两组图像的统计特征|下标 $r,g$ 表示真实图和生成图。第一项比较特征均值 $\mu$，第二项用矩阵的迹比较协方差 $C$，衡量分布的形状和尺度。两组统计量完全一致时 FID 为零，即使没有任何图片逐一对应。
+FID 仍需要真实样本统计量。它不能给单图评分，也可能漏掉文字错误。对比实验应统一样本量、参考集、预处理与特征实现。
+@59 CLIPScore 与 PickScore|图文对齐 Image–Text Alignment；偏好预测 Preference Prediction
+CLIPScore 用图文嵌入的余弦相似度衡量图文对齐（Image–Text Alignment）程度，常做截断或缩放。PickScore 在人类偏好图对上学习偏好预测（Preference Prediction）。同一图可能很讨喜，却漏掉“左手拿书”。
+对比两张候选图时，先单独列出主体、数量、动作和位置，再看偏好分数。把多个要求压成一个总分后，很难判断具体错在哪里。
+@75 有参考图的重建指标|峰值信噪比 Peak Signal-to-Noise Ratio (PSNR)；结构相似性 Structural Similarity (SSIM)；学习感知图像块相似度 Learned Perceptual Image Patch Similarity (LPIPS)
+像素均方误差 MSE 越小越好，峰值信噪比（Peak Signal-to-Noise Ratio，PSNR）将它相对于像素峰值换算为分贝。峰值固定时，误差减半约提高 3 dB。
+= {\rm PSNR}=10\log_{10}(L^2/{\rm MSE})
+! 把像素误差换算成分贝|$L$ 是允许的最大像素值，8 位图通常为 255，归一化图为 1。分母 MSE 是平均像素平方误差。若用归一化像素且 MSE 为 0.01，峰值信噪比就是 20 dB。
+结构相似性（Structural Similarity，SSIM）在局部窗口比较亮度、对比度与结构。均值反映亮度，方差反映对比度，协方差衡量共同变化。
+= {\rm SSIM}=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)}
+! 局部结构是否一致|$x,y$ 是对应的两个小窗口。含均值 $\mu$ 的部分比较亮度，含方差和协方差 $\sigma_{xy}$ 的部分比较对比度与结构。常数 $C_1,C_2$ 防止暗区或平坦区的分母接近零。相同窗口的结果为 1。
+学习感知图像块相似度（Learned Perceptual Image Patch Similarity，LPIPS）对多层归一化视觉特征的差异加权，越低表示感知上越相近。轻微平移可能使像素误差很大，却保留语义。编辑任务还应分开评价改动区与保留区。
+@107 多模态模型当裁判|多模态大语言模型 Multimodal Large Language Model (MLLM)；视觉问答 Visual Question Answering (VQA)；文本到图像忠实度 Text-to-Image Faithfulness (TIFA)
+在多模态大语言模型（Multimodal Large Language Model，MLLM）中，视觉编码器输出可作为解码器的交叉注意力输入，也能投影成视觉 token 与文字共同送入解码器。这使模型可以完成视觉问答（Visual Question Answering，VQA）任务。
+文本到图像忠实度（Text-to-Image Faithfulness，TIFA）指标把描述拆成问答并统计正确率。VQAScore 读取模型对图文是否相符回答“是”的概率。VIEScore 用明确量表分别判断语义与感知质量。
+先收集人工标注校准裁判，再扩大自动评测。让模型先描述可见证据，再逐项输出结构化分数。成对比较要交换顺序复测，避免位置偏差。
+@129 基准测试的选择依据|基准测试 Benchmark；密集提示遵循 Dense Prompt Following；光学字符识别 Optical Character Recognition (OCR)
+要做对象级基准测试（Benchmark），可以用 GenEval 的检测器核查对象、数量、颜色和相对位置。DPG-Bench 评估密集提示遵循（Dense Prompt Following）能力，将长提示拆成带依赖的问题。如果图里没有书，就不能因为猜对书的颜色而得分。
+LongText-Bench 关注图中文字的准确性，可借助光学字符识别（Optical Character Recognition，OCR）比对。GEdit-Bench 要同时检查编辑指令和未指定内容的保留。最终报告应给出固定测试集、分项结果和典型失败样本。
+?随机打乱生成图与提示词的对应关系，FID 会变差吗？|图集没有变化，FID 不变。图文配对指标则通常会下降。这个反例说明为什么需要多维评估。
+#从图像到视频与文本|Beyond Images|把前七讲组合成一套文生图系统，再逐个替换其中的表示、路径或输出形式，就能看清不同模态带来的新问题。
+@45 串起完整的文生图流程|文生图 Text-to-Image Generation (T2I)；随机种子 Random Seed；推理延迟 Inference Latency
+训练文生图（Text-to-Image Generation，T2I）模型时，把图像编码为潜变量，把描述变成文本序列。抽高斯噪声和时间做直线插值。MM-DiT 读取带噪块、时间与文本，预测指向干净潜变量的速度。随机丢弃条件为 CFG 做准备。
+= z_t=(1-t)\epsilon+tE(x),\quad L=\mathbb E\|v_\theta(z_t,t,c)-(E(x)-\epsilon)\|^2
+! 在潜空间学习文生图|$E(x)$ 是原图编码，$\epsilon$ 是起始噪声，$c$ 是文本条件。$t=0$ 时输入为噪声，$t=1$ 时为图像编码。训练让网络根据当前位置、时间和文字预测这对端点的位移。
+生成时只给文字和随机种子（Random Seed）。混合有条件与无条件速度，沿时间正向积分，最后解码。若推理延迟（Inference Latency）太高，先比较相同 NFE 的求解器，再考虑蒸馏。评估时同时记录语义、审美与延迟。
+@50 用模型实例检查设计选择|开放权重模型 Open-Weight Model；像素空间扩散 Pixel-Space Diffusion
+课件用开放权重模型（Open-Weight Model） Qwen-Image 展示一组组合方式，包含 VAE、流匹配、双流 MM-DiT 和 Qwen2.5-VL 条件表示。拆解新模型时也可以逐一追问这四项。
+第 51 页的 HiDream-O1-Image 示例采用像素空间扩散（Pixel-Space Diffusion），探索去掉独立 VAE 和独立预训练文本编码器的方案。这样绕开压缩瓶颈，同时要处理高维输入。榜单反映授课时的评测快照。
+@59 视频生成的时间维度|时空变分自编码器 Spatio-Temporal VAE；时间一致性 Temporal Consistency；时空块 Spatio-Temporal Patch
+逐帧独立生成容易让小熊换脸、书页闪烁。为保持时间一致性（Temporal Consistency），视频模型需要把时间维也纳入表示。Wan 示例使用时空变分自编码器（Spatio-Temporal VAE）压缩帧间冗余，再对时空块（Spatio-Temporal Patch）建模。
+= N=\frac{T}{P_t}\frac H{P_h}\frac W{P_w},\qquad {\rm cost}_{\rm attention}\propto N^2
+! 视频长度如何影响计算量|$T,H,W$ 是潜变量的帧数、高和宽，$P_t,P_h,P_w$ 是对应的块尺寸。三个方向的块数相乘得到序列长度 $N$。全注意力需要比较每对块，在特征维度固定时，计算量随块数平方增长。
+这里 T 是压缩后的帧数。其余条件固定，帧数翻倍会让全注意力矩阵增至四倍。别把视频帧时间和扩散噪声时间混为一谈，前者决定运动顺序，后者决定去噪阶段。
+@65 图像编辑与内容保留|指令式图像编辑 Instruction-Based Image Editing；视觉语言模型 Vision-Language Model (VLM)；内容保留 Content Preservation
+在指令式图像编辑（Instruction-Based Image Editing）中，“把图变黑白”只需要修改颜色。若重新生成整图，文字、背景和身份都可能漂移。课件给出另一种分工，让视觉语言模型（Vision-Language Model，VLM）理解指令并选择操作，再由编辑软件执行。
+对于新增物体等需要合成的编辑，可以限制生成区域。评估内容保留（Content Preservation）时一边检查目标变化，一边检查未编辑区结构。这个拆分直接对应上一讲的两类证据。
+@87 文本扩散与掩码恢复|扩散语言模型 Diffusion Language Model；自回归 Autoregression；掩码预测 Masked Token Prediction；中间补全 Fill-in-the-Middle (FIM)
+自回归（Autoregression）模型从左到右预测下一个词。离散 token 无法直接套用像素高斯噪声，扩散语言模型（Diffusion Language Model）可以采用掩码预测（Masked Token Prediction），即随机遮住部分位置，训练模型用双向上下文恢复它们。
+= M_t=\{i:x_t^i={\rm MASK}\},\quad L_t=-\sum_{i\in M_t}\log p_\theta(x_0^i|x_t,t)
+! 只监督被遮住的词|$M_t$ 收集当前所有掩码位置。对每个位置 $i$，模型根据受损序列 $x_t$ 预测原词 $x_0^i$ 的概率。把正确词的负对数概率相加，模型越确信正确答案，损失就越小。
+这里给出单一噪声水平的简化损失。推理时从掩码开始，并行预测多个位置，按置信度保留部分结果，再预测剩余位置。代码中间补全（Fill-in-the-Middle，FIM）尤其适合利用两侧上下文。
+@105 新方法的成本与效果评估|并行解码 Parallel Decoding；混合架构 Hybrid Architecture；计算预算 Compute Budget
+并行解码（Parallel Decoding）通过同时填多个词减少串行轮数，但每轮可能要处理整段序列。比较自回归和扩散时应固定长度、硬件和质量目标，并考虑训练成本。混合架构（Hybrid Architecture）可把块间顺序生成和块内并行恢复结合。
+面对一篇新论文，先写出它操作的表示、端点与预测目标，再画出网络和采样步骤。最后核对训练数据质量、计算预算（Compute Budget）、可信度与滥用风险。这样就能定位改动发生在哪一讲，以及需要哪些对照实验。
+?从潜空间换到像素空间，还能继续用流匹配吗？|可以。只要端点维度一致，就能构造插值和速度标签。变化的是数据表示、计算量和网络需要处理的细节。

@@ -1,0 +1,282 @@
+@B01 向量、内积与矩阵
+把一张图展平成向量后，每个坐标对应一个通道上的像素。内积（Dot Product）先逐项相乘再求和，二范数（Euclidean Norm）衡量向量的长度。
+= x^\top y=\sum_i x_i y_i,\quad \|x\|_2^2=x^\top x,\quad \cos(x,y)=\frac{x^\top y}{\|x\|_2\|y\|_2}
+余弦要求两个向量非零。把向量各自除以长度后，内积就只比较方向。平方距离展开为两向量长度平方之和减去两倍内积，后面推导 FID 时会用到。
+矩阵乘法要求内部维度相同。$A$ 的形状为 $m\times r$，$B$ 的形状为 $r\times n$，则 $AB$ 的每列都是 $A$ 的列向量的线性组合，秩（Rank）至多为 $r$。符号 $\odot$ 表示逐元素乘法。
+@B02 联合、条件与贝叶斯公式
+联合密度（Joint Density）描述两个变量同时取值的规律。把另一个变量积分掉，得到边缘密度（Marginal Density）。离散变量把积分换成求和。
+= p(x,y)=p(x|y)p(y)=p(y|x)p(x),\qquad p(x)=\int p(x|y)p(y)\,dy
+令两种分解相等并除以正的 $p(x)$，即得到贝叶斯公式（Bayes’ Rule）。
+= p(y|x)=\frac{p(x|y)p(y)}{\int p(x|u)p(u)\,du}
+先验 $p(y)$ 经过观测的似然 $p(x|y)$ 加权，再归一化得到后验。例如给定一张带噪图片后，哪些干净图片更可能产生它？
+@B03 期望、方差与协方差
+期望（Expectation）是概率加权平均。将每个坐标减去它的均值，再计算两两乘积的平均，得到协方差矩阵（Covariance Matrix）。
+= \mu=\mathbb E[X],\quad C=\mathbb E[(X-\mu)(X-\mu)^\top]=\mathbb E[XX^\top]-\mu\mu^\top
+对角线是各坐标的方差，非对角线记录共同变化。把 $Y=AX+b$ 代入定义，平移量在中心化时抵消，得到 $\operatorname{Cov}(Y)=ACA^\top$。
+= \operatorname{Var}(aX+bZ)=a^2\operatorname{Var}(X)+b^2\operatorname{Var}(Z)+2ab\operatorname{Cov}(X,Z)
+最后一式针对标量。若两变量独立且有有限二阶矩，交叉项为零。这解释了为何加噪时按方差相加。
+@B04 高斯分布与配方
+各向同性高斯（Isotropic Gaussian）的每个方向方差都相同。写出密度并取对数，指数里的平方距离就变成二次函数。
+= \log p(x)=-\frac d2\log(2\pi\sigma^2)-\frac{\|x-\mu\|^2}{2\sigma^2}
+独立高斯的线性组合仍是高斯。可由特征函数看出，独立时特征函数相乘，指数中的均值和方差项分别相加。
+另一种运算是把同一变量的两个高斯密度相乘。令精度 $\tau_i=1/\sigma_i^2$，展开平方项再配方。
+= \sum_{i=1}^2\tau_i\|x-m_i\|^2=(\tau_1+\tau_2)\|x-m_*\|^2+C,\quad m_*=\frac{\tau_1m_1+\tau_2m_2}{\tau_1+\tau_2}
+与 $x$ 无关的常数 $C$ 并入归一化系数。乘积归一化后的方差是总精度的倒数，较确定的观测对均值影响更大。
+@B05 马尔可夫链与潜变量
+概率链式法则（Chain Rule）通过反复拆分联合分布得到。马尔可夫假设让下一步只依赖当前状态。
+= q(x_{1:T}|x_0)=\prod_{t=1}^T q(x_t|x_{0:t-1})=\prod_{t=1}^T q(x_t|x_{t-1})
+生成模型反过来从先验出发。中间变量没有被观测到，所以算数据似然时要对整条路径积分。
+= p_\theta(x_{0:T})=p(x_T)\prod_{t=1}^T p_\theta(x_{t-1}|x_t),\qquad p_\theta(x_0)=\int p_\theta(x_{0:T})\,dx_{1:T}
+第一讲的 $x_0$ 是干净图，第三讲的流从噪声 $x_0$ 走向数据 $x_1$。读公式前先看端点。
+@B06 对数、KL 散度与变分下界
+对数把连乘变成求和。它在正半轴上的二阶导数为负，因此由詹森不等式（Jensen’s Inequality），对正随机变量有 $\mathbb E\log U\le\log\mathbb E U$。
+= D_{\rm KL}(q\|p)=\mathbb E_q\log\frac qp\ge-\log\mathbb E_q\frac pq\ge0
+这里假设密度比在所需位置有定义。若 $p$ 在 $q$ 有质量的区域为零，KL 可以无穷大。将联合密度拆成边缘与后验，再把对数比加减一次，得到以下恒等式。
+= \log p(x)=\underbrace{\mathbb E_{q(z|x)}\log\frac{p(x,z)}{q(z|x)}}_{\rm ELBO}+D_{\rm KL}(q(z|x)\|p(z|x))
+当近似后验恰好等于真实后验时，差距为零。固定数据、调节模型参数以增大下界，就得到变分训练目标。
+@B07 条件期望与最小二乘
+设输入是 $X$，随机标签是 $Y$，记 $m(X)=\mathbb E[Y|X]$。在误差中加减 $m$，展开平方得到偏差、噪声和交叉项。
+= \mathbb E\|Y-f(X)\|^2=\mathbb E\|Y-m(X)\|^2+\mathbb E\|m(X)-f(X)\|^2
+交叉项先对 $X$ 条件化。此时预测值和 $m$ 都固定，而 $\mathbb E[Y-m|X]=0$，所以交叉项消失。第一项与预测器无关，第二项在 $f=m$ 时最小。
+这就是条件期望（Conditional Expectation）作为最优平方误差预测的原因。若同一位置以相同概率对应速度 2 和 6，最优预测就是 4。
+@B08 梯度、链式法则与分部积分
+梯度（Gradient）把标量函数对每个坐标的偏导排列成向量。雅可比矩阵（Jacobian）则按行排列向量函数各分量的梯度。
+= \nabla_x\log p(x)=\frac{\nabla_x p(x)}{p(x)},\qquad \nabla_x L(f(x))=J_f(x)^\top\nabla_f L
+第一式在正密度处成立，归一化常数会在分子分母中抵消。第二式让误差沿计算图反向传播。
+若边界通量消失，对每个坐标分部积分，再求和可得
+= \mathbb E_p[u^\top\nabla\log p]=\int u^\top\nabla p\,dx=-\mathbb E_p[\nabla\cdot u]
+把显式分数匹配的平方展开，丢掉与模型无关的真分数平方项，便得到 $\mathbb E_p[\|u\|^2/2+\nabla\cdot u]$。这解释了隐式分数匹配中散度前的正号。
+@B09 散度、通量与质量守恒
+散度（Divergence）衡量单位体积内的净流出率，拉普拉斯算子（Laplacian）是梯度的散度。
+= \nabla\cdot v=\sum_i\partial_{x_i}v_i,\qquad \Delta p=\sum_i\partial_{x_i}^2p
+在区间 $[a,b]$ 上，质量的变化等于左边界流入量减右边界流出量。令通量 $J=pv$，用微积分基本定理改写。
+= \frac{d}{dt}\int_a^b p\,dx=J(a)-J(b)=-\int_a^b\partial_xJ\,dx
+由于区间任意，得到局部守恒律。多维时用散度定理把边界面积分换成体积分。
+@B10 布朗运动与伊藤公式
+标准布朗运动（Brownian Motion）有独立高斯增量。长度 $h$ 的增量与 $\sqrt h\,Z$ 同分布，其中 $Z$ 为标准高斯。小步平方增量累积后不会消失。
+= \mathbb E[(\Delta W)^2]=h,\qquad \operatorname{Var}\left(\sum_{i=1}^N(\Delta W_i)^2\right)=2Nh^2
+固定 $Nh=T$，右侧趋于零，平方和趋于 $T$。所以对随机过程做二阶泰勒展开时要保留二阶噪声项。对光滑测试函数 $\phi(x)$ 和标量扩散系数 $g(t)$，伊藤公式（Itô’s Lemma）给出
+= d\phi=(f^\top\nabla\phi+\tfrac12g^2\Delta\phi)dt+g\nabla\phi^\top dW
+在适当可积条件下，最后一项期望为零。对前两项分部积分，就能从样本运动推出密度演化。
+@B11 常微分方程与数值积分
+常微分方程（ODE）给出瞬时变化率。对两端积分得到精确的累积位移。
+= \dot x=v(x,t)\quad\Longrightarrow\quad x(t+h)=x(t)+\int_t^{t+h}v(x(u),u)\,du
+用左端点速度近似整个积分就是欧拉法。经典 RK4 依次算起点、两次中点和终点斜率，以 $1:2:2:1$ 加权平均。对足够光滑的速度场，两者全局误差分别为一阶与四阶。
+遇到线性项时可以先消元。选 $a'/a=k$，用商法则可得
+= \dot x=k(t)x+r(t)\quad\Longrightarrow\quad \frac{d}{dt}(x/a)=r/a
+这个积分因子（Integrating Factor）技巧正是 DPM-Solver 分离线性部分的依据。
+@B12 分类概率与交叉熵
+Softmax 把一组实数分数（Logits）变成概率。减去同一常数不会改变比值，实际计算常先减去最大值以避免溢出。
+= p_i=\frac{e^{s_i/\tau}}{\sum_j e^{s_j/\tau}},\quad H(q,p)=-\sum_i q_i\log p_i=H(q)+D_{\rm KL}(q\|p)
+温度 $\tau>0$ 越小，概率越集中。若标签只在正确类 $k$ 处为 1，交叉熵（Cross-Entropy）就是 $-\log p_k$。对独立观测的似然取负对数，各样本损失便相加。
+二分类时用两项相除，类别 1 的概率是 $\operatorname{sigmoid}((s_1-s_0)/\tau)$。这条曲线也用于偏好建模。
+@B13 卷积、张量与归一化
+图像常按高、宽、通道排列。卷积（Convolution）让一个小核在不同位置共享参数。在单轴输入长度 $H$、两端各补 $p$、核宽 $k$、步幅 $s$、无空洞时，最后一个起点不能超过 $H+2p-k$。
+= H_{\rm out}=\left\lfloor\frac{H+2p-k}{s}\right\rfloor+1
+取核宽等于步幅且不补边，就得到不重叠切块。多层卷积叠加扩大感受野，跳跃连接可以把高分辨率特征直接传到解码端。
+层归一化（Layer Normalization）对单个词元的特征维求均值与方差，再逐维标准化。
+= \mu=\frac1D\sum_i h_i,\quad \sigma^2=\frac1D\sum_i(h_i-\mu)^2,\quad \operatorname{LN}_0(h)=\frac{h-\mu}{\sqrt{\sigma^2+\epsilon}}
+小正数防止分母为零。再加上由时间和文本决定的缩放与平移，就得到条件调制。
+@B14 训练、偏好与蒸馏
+随机梯度下降（SGD）用小批量平均梯度近似总体梯度。沿负梯度走一小步，是因为一阶泰勒展开给出的损失变化约为 $-\eta\|\nabla L\|^2$。
+= \theta'=\theta-\frac{\eta}{B}\sum_{i=1}^B\nabla_\theta\ell_i
+偏好对齐可以比较同一条件下赢家与输家的相对分数。以可计算似然的 DPO 为例，先算策略相对参考模型的对数概率提升，再使用二分类损失。
+= r(y)=\beta\log\frac{\pi_\theta(y|c)}{\pi_{\rm ref}(y|c)},\qquad L=-\log\operatorname{sigmoid}(r(y_w)-r(y_l))
+当赢家优势变大时损失下降。扩散链的边缘似然通常不可直接求值，因此 Diffusion-DPO 还需变分近似。蒸馏（Distillation）则让学生拟合教师给出的结果或分布。
+@B15 矩阵平方根与分布距离
+协方差矩阵是半正定的，因为任意方向的投影方差都不小于零。对称半正定矩阵可以正交对角化，逐一对非负特征值开根号得到主平方根。
+= C=U\operatorname{diag}(\lambda_i)U^\top,\quad C^{1/2}=U\operatorname{diag}(\sqrt{\lambda_i})U^\top
+迹（Trace）是对角元素之和。利用迹的循环性质，$\mathbb E\|X-\mu\|^2=\operatorname{tr}C$。平方二阶 Wasserstein 距离在所有保持两边边缘分布的联合配对中找最小平均平方位移。
+= W_2^2(P,Q)=\inf_{X\sim P,\,Y\sim Q}\mathbb E\|X-Y\|^2
+若两边是高斯，最优配对可用线性变换构造。若只比较经验均值和协方差，就看不到更高阶的分布差异。
+@B16 评估、抽样与不确定性
+把每次独立评测记为成功 1 或失败 0。若成功概率为 $p$，由 $X^2=X$ 得到方差 $p(1-p)$。独立样本均值的方差再除以样本量。
+= \hat p=\frac1N\sum_i X_i,\qquad \operatorname{SE}(\hat p)=\sqrt{p(1-p)/N}
+例如真实胜率为一半时，100 次独立比较的标准误是 5 个百分点，400 次才降到 2.5 个百分点。重复使用同一提示词时结果可能相关，应按提示词分组估计不确定性。
+比较图像重建时，先固定像素范围和配准方式。比较生成分布时，先统一特征提取器和样本量。指标的含义取决于评测对象和采样方式。
+@F01 建模选择
+设一步更新为 $x_t=c_tx_{t-1}+d_t\epsilon_t$，其中新噪声与之前的状态独立，每维方差为 1。希望输入方差为 1 时输出仍为 1。
+= \operatorname{Var}(x_t)=c_t^2+d_t^2=1
+把新噪声贡献记作 $\beta_t=d_t^2$，取正平方根得到两个系数。逐步相乘可知原图系数是 $\prod_i\sqrt{\alpha_i}$，平方就是累计保留率。
+@F02 递推证明
+设前一步给定原图时均值为 $\sqrt{\bar\alpha_{t-1}}x_0$，方差为 $(1-\bar\alpha_{t-1})I$。从 $\bar\alpha_0=1$ 开始，这在起点成立。
+= \mu_t=\sqrt{\alpha_t}\mu_{t-1},\quad V_t=\alpha_t V_{t-1}+\beta_t I=(1-\alpha_t\bar\alpha_{t-1})I
+均值和方差都满足同一递推假设。由于独立高斯线性组合仍为高斯，用一个新标准高斯就能复制该时刻的条件分布，但不能据此独立抽取各时刻来复制整条链。
+@F03 不等式推导
+对所有隐状态边缘化。在积分中乘除前向路径密度，假设它覆盖模型路径的支持集。
+= p_\theta(x_0)=\int q(x_{1:T}|x_0)\frac{p_\theta(x_{0:T})}{q(x_{1:T}|x_0)}\,dx_{1:T}
+把积分识别为期望，再对两边取对数。用对数的凹性把对数移入期望，就得到下界。若比值几乎处处为常数，詹森不等式取等号。
+@F04 反向分解
+在已知原图的条件下反向展开前向链。由马尔可夫性，给定当前点后，更远的未来不再提供关于前一步的信息。
+= q(x_{1:T}|x_0)=q(x_T|x_0)\prod_{t=2}^T q(x_{t-1}|x_t,x_0)
+将这个乘积与模型反向链代入负下界，按时刻配对。
+= \mathbb E_q\left[\log\frac{q(x_T|x_0)}{p(x_T)}+\sum_{t=2}^T\log\frac{q(x_{t-1}|x_t,x_0)}{p_\theta(x_{t-1}|x_t)}-\log p_\theta(x_0|x_1)\right]
+首项直接取期望。中间先固定 $x_t$ 对前一步取期望，得到逐步 KL，再平均 $x_t$。最后一步没有对应的前向后验因子，所以保留负对数重建项。
+@F05 高斯后验配方
+令 $u=x_{t-1}$，$A=\bar\alpha_{t-1}$。贝叶斯公式给出后验正比于单步似然乘前一步的条件先验。负对数的两倍去掉常数后为
+= \frac{\|x_t-\sqrt{\alpha_t}u\|^2}{\beta_t}+\frac{\|u-\sqrt A x_0\|^2}{1-A}
+收集关于 $u$ 的二次和一次项。二次系数是精度，倒数为方差，乘上线性系数对应的向量就得到均值。
+= \tilde\beta_t=\frac{\beta_t(1-A)}{1-\bar\alpha_t},\quad \tilde\mu_t=\frac{\sqrt{\alpha_t}(1-A)x_t+\sqrt A\beta_tx_0}{1-\bar\alpha_t}
+代入 $x_0=(x_t-\sqrt{1-\bar\alpha_t}\epsilon)/\sqrt{\bar\alpha_t}$，合并 $x_t$ 的系数就得到目标式。以上配方用于 $t\ge2$，第一步给定原图后是确定的。
+@F06 从 KL 到简化损失
+设模型反向协方差为固定的 $\sigma_t^2 I$。对真实后验取模型负对数密度的期望，展开平方，残差均值为零，所有不含模型均值的项都可并入常数。
+= D_{\rm KL}=\frac{\|\tilde\mu_t-\mu_\theta\|^2}{2\sigma_t^2}+C_t
+用 F05 中的均值，将第二个均值里的真实噪声换成网络输出。共同的 $x_t$ 项相消。
+= D_{\rm KL}=\frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}\|\epsilon-\epsilon_\theta\|^2+C_t
+简化训练将不同时间的权重统一，并在首步也使用噪声回归。这改变了原始变分目标。对固定带噪输入，最优回归值由 B07 给出。
+@F07 高斯采样
+用 F05 的后验方差作为反向模型方差，用网络近似后验均值。标准噪声 $z$ 与当前输入独立。
+= \mathbb E[\mu_\theta+\sigma_tz|x_t]=\mu_\theta,\quad\operatorname{Cov}(\mu_\theta+\sigma_tz|x_t)=\sigma_t^2I
+取 $\sigma_t=\sqrt{\tilde\beta_t}$ 即可采出目标高斯。首步分子中的 $1-\bar\alpha_0$ 等于零，因此不再引入额外随机性。
+@F08 保持边缘的构造
+从 F02 解出原图，用网络噪声估计替换真实噪声。在理想的给定原图构造里，目标时刻 $s$ 的噪声由共享噪声和独立新噪声组成。
+= x_s=\sqrt{\bar\alpha_s}x_0+c\epsilon+\sigma z,\quad c^2+\sigma^2=1-\bar\alpha_s
+两项独立，故要求方差之和等于目标噪声方差。取 $c$ 的正根，再用估计值代替原图和共享噪声，即得采样更新。实际模型有预测误差，边缘保持是构造时的性质。
+@F09 离散近似
+令目标密度为 $p$，选择单位扩散强度的朗之万过程。要求平稳时概率通量为零，解出漂移。
+= J=fp-\tfrac12\nabla p=0\quad\Rightarrow\quad f=\tfrac12\nabla\log p
+用 Euler–Maruyama 法把漂移冻结一个步长 $h$，布朗增量写成 $\sqrt h\,z$。合并就得到更新式。固定有限步长通常有离散误差。
+@F10 对数密度求导
+固定原图后，带噪图是均值 $a_t x_0$、协方差 $b_t^2I$ 的高斯。把与位置无关的项合并为常数。
+= \log q(x_t|x_0)=C-\frac{(x_t-a_t x_0)^\top(x_t-a_t x_0)}{2b_t^2}
+平方距离对位置求导产生两倍残差。约掉 2 后，将残差替换成 $b_t\epsilon$ 即得条件分数。
+@F11 边缘化恒等式
+将带噪密度写成所有条件密度的混合。假设可交换求导与积分，且当前密度为正。
+= \frac{\nabla_xp_t(x)}{p_t(x)}=\int\frac{q(x|u)p_0(u)}{p_t(x)}\nabla_x\log q(x|u)\,du
+分数前的系数按贝叶斯公式恰为 $p(u|x)$。因此右侧是条件分数的后验平均。代入 F10，时间系数可移出期望，就得到噪声与边缘分数的关系。
+@F12 连续极限
+取短步长 $h$，令单步方差为 $\beta(t)h$。用平方根函数在 1 附近的一阶展开。
+= x_{t+h}-x_t=-\tfrac12\beta(t)x_t h+\sqrt{\beta(t)}\sqrt h\,z+O(h^2)
+将 $\sqrt h\,z$ 识别为维纳增量，得到 VP 的漂移和扩散系数。更一般地，用 $f$ 表示单位时间条件均值变化，用 $g^2I$ 表示单位时间条件协方差，即得所列的各向同性 SDE。
+@F13 反向时间推导
+设密度光滑且为正，扩散系数只随时间变。令 $h>0$，固定 $X_t=x$。反向短步由贝叶斯公式给出。对测试函数 $\phi$，把前一时刻的密度与函数相乘，再用前向密度算子推进一步。
+= L^*u=-\nabla\cdot(fu)+\tfrac12g^2\Delta u,\quad \partial_t p=L^*p
+= \mathbb E[\phi(X_{t-h})|X_t=x]=\phi(x)+h\frac{L^*(p\phi)-\phi L^*p}{p}+o(h)
+这里用到 $p_{t-h}=p_t-hL^*p_t+o(h)$，并除以边缘密度 $p=p_t$。展开乘积的导数，所有纯密度项抵消。
+= \frac{L^*(p\phi)-\phi L^*p}{p}=(-f+g^2\nabla\log p)^\top\nabla\phi+\tfrac12g^2\Delta\phi
+由一阶和二阶项读出反向时钟的漂移与扩散。换回递减的原时间 $dt=-h$，漂移符号翻转，噪声方差仍由 $h$ 决定。
+@F14 密度方程
+对任意光滑紧支撑测试函数应用 B10 并取期望。漂移项分部积分一次，扩散项两次。
+= \int\phi\,\partial_t p\,dx=\int p(f^\top\nabla\phi+\tfrac12g^2\Delta\phi)\,dx=\int\phi[-\nabla\cdot(fp)+\tfrac12g^2\Delta p]\,dx
+测试函数任意，故括号内是密度时间导数。再用 $\Delta p=\nabla\cdot(p\nabla\log p)$，把两项合并为一个散度。
+@F15 从通量读出速度
+确定性流的密度满足 $\partial_t p=-\nabla\cdot(pv)$。令它的通量直接等于 F14 的通量。
+= pv=fp-\tfrac12g^2\nabla p\quad\Rightarrow\quad v=f-\tfrac12g^2\nabla\log p
+在 $p>0$ 处除以密度即可。相同初始密度与适当的唯一性条件保证两种过程的边缘一致。指定密度演化通常不能唯一确定速度，这里取的是一种自然选择。
+@F16 积分因子与换元
+对线性漂移 $f=k_tx$，信号系数满足 $a'_t=k_ta_t$。噪声方差由短步递推得到 $(b_t^2)'=2k_tb_t^2+g_t^2$。在正系数区间求导。
+= \lambda'_t=\frac{a'_t}{a_t}-\frac{b'_t}{b_t}=-\frac{g_t^2}{2b_t^2}
+把 F11 的分数估计代入 F15，再除以积分因子。
+= \frac d{dt}\frac{x_t}{a_t}=\frac{g_t^2}{2a_tb_t}\epsilon_\theta=-e^{-\lambda_t}\lambda'_t\epsilon_\theta
+从 $s$ 积分到 $t$，以 $\lambda$ 换元，最后乘 $a_t$。对给定预测器，积分表示是精确的，数值误差产生于近似积分。
+@F17 从样本到分布
+定义速度为粒子位置对时间的导数。对任意固定区域 $\Omega$，每单位时间穿过边界的概率等于密度乘速度的法向分量。
+= \frac d{dt}\int_\Omega p_t\,dx=-\int_{\partial\Omega}p_tv_t\cdot n\,dS=-\int_\Omega\nabla\cdot(p_tv_t)\,dx
+用散度定理完成第二步。将时间导数移入积分，利用区域任意性得到连续性方程。若速度恒定，仍可能因密度有梯度产生局部变化。
+@F18 两点插值
+要求满足起点 $z$ 和终点 $y$，并选择恒定速度 $u$。积分得到 $x_t=z+tu$，在终点代入 $t=1$ 即有 $u=y-z$。
+= y-x_t=y-z-t(y-z)=(1-t)(y-z)
+在终点前除以剩余时间即可恢复速度。终点的分式没有定义，但配对速度 $y-z$ 仍有意义。
+@F19 条件回归与通量
+令 $U=y-z$。对任意光滑测试函数 $\phi$，沿配对轨迹求导，再按位置取条件期望。
+= \frac d{dt}\mathbb E\phi(x_t)=\mathbb E[\nabla\phi(x_t)^\top U]=\mathbb E[\nabla\phi(x_t)^\top\mathbb E[U|x_t]]
+因此用条件平均速度搬运概率会给出相同的密度变化。再用 B07 分解损失。
+= L_{\rm CFM}=\mathbb E\|v_\theta-v_t\|^2+\mathbb E\|U-v_t\|^2
+第二项不含网络参数，所以两种训练目标有相同梯度，但损失数值一般不同。
+@F20 欧拉法误差
+沿足够光滑的真实轨迹做泰勒展开。
+= x(t+h)=x(t)+h\dot x(t)+\tfrac12h^2\ddot x(t)+O(h^3)
+代入 $\dot x=v_\theta(x,t)$ 并保留前两项。单步截断误差通常为 $O(h^2)$。在固定区间和稳定性条件下，约 $1/h$ 步累积为 $O(h)$。恒速直线的二阶导数为零，一步也能精确到达。
+@F21 直线度分解
+记位移 $D=x_1-x_0$，由微积分基本定理 $\int_0^1\dot x_tdt=D$。展开偏差平方，积分交叉项。
+= \int_0^1\|\dot x_t-D\|^2dt=\int_0^1\|\dot x_t\|^2dt-2D^\top D+\|D\|^2
+所以直线度是平均动能对应的速度平方减位移平方，再对路径取期望。它非负，只有几乎处处速度等于端点差才为零。
+@F22 三个目标的换算
+对给定端点的插值求导得到 $a'_ty+b'_tz$，再用 F19 对当前状态取条件平均。固定 $y$ 时，噪声 $z$ 独立且标准高斯，所以 F11 也适用。
+= \mathbb E[y|x_t]=\frac{x_t-b_t\mathbb E[z|x_t]}{a_t},\quad v_t=\frac{a'_t}{a_t}x_t+\left(b'_t-\frac{a'_tb_t}{a_t}\right)\mathbb E[z|x_t]
+这是从噪声预测到速度的显式换算。反过来还需噪声期望前的系数非零。接近端点时，除以小数可能放大误差。
+@F23 重参数化
+设编码器给出对角高斯。把各维标准差放在矩阵 $D$ 的对角线上，令 $z=\mu+D\epsilon$。
+= \mathbb E[z|x]=\mu,\qquad\operatorname{Cov}(z|x)=DID^\top=\operatorname{diag}(\sigma_i^2)
+仿射变换保持高斯性，因此所得分布与编码器指定的分布一致。固定抽到的噪声后，$\partial z_i/\partial\sigma_i=\epsilon_i$，可以按链式法则求梯度。
+@F24 单潜变量下界
+在 B06 中令 $p(x,z)=p(z)p_\psi(x|z)$，把期望中的对数拆开。
+= \mathbb E_q\log\frac{p(x,z)}{q_\phi(z|x)}=\mathbb E_q\log p_\psi(x|z)-D_{\rm KL}(q_\phi(z|x)\|p(z))
+取负号即得训练代价。若先验是标准高斯，后验是对角高斯，将 B04 的对数密度逐维相减。用 $\mathbb E[z_i^2]=\mu_i^2+\sigma_i^2$ 化简。
+= D_{\rm KL}=\tfrac12\sum_i(\mu_i^2+\sigma_i^2-1-\log\sigma_i^2)
+当每维均值为零、方差为一时正则项为零，可据此检查实现。
+@F25 缩放点积的设计
+假设查询和键的各分量相互独立、均值为零、方差为一。每个乘积的方差为一，累加 $d_k$ 项后有
+= \operatorname{Var}(q^\top k)=d_k,\qquad\operatorname{Var}(q^\top k/\sqrt{d_k})=1
+缩放有助于防止高维点积让 softmax 过早饱和。逐行归一化，再计算 $o_i=\sum_j p_{ij}v_j$，写成矩阵即得注意力。独立性是假设，训练后的向量不必严格满足它。
+@F26 对称交叉熵
+先归一化图文嵌入，使内积等于余弦相似度。每个样本有一个对角线正例，沿行和列分别应用 B12。
+= p(j|i,\mathrm{image})=\frac{e^{S_{ij}}}{\sum_k e^{S_{ik}}},\quad p(j|i,\mathrm{text})=\frac{e^{S_{ji}}}{\sum_k e^{S_{ki}}}
+把 $j=i$ 的两个概率分别取负对数，在 $N$ 对样本上平均并给两个方向相同权重。若所有分数相同，正确概率为 $1/N$，损失为 $\log N$。
+@F27 条件贝叶斯公式
+对相同噪声时刻的图像 $x$ 和条件 $c$ 应用 B02，取对数。
+= \log p_t(x|c)=\log p_t(x)+\log p_t(c|x)-\log p_t(c)
+对图像坐标求梯度。最后一项与图像无关，导数为零。分类器需要在同一噪声水平上给出可微的条件概率。
+@F28 引导外推
+由 F27，条件与无条件分数之差等于分类器梯度。用 $w$ 调整这项的强度，相当于取以下未归一化密度的对数梯度。
+= \nabla_x\log[p_t(x)p_t(c|x)^w]=s_u+w(s_c-s_u)
+在相同的高斯噪声尺度下乘以 $-b_t$，用 F11 将分数换成噪声预测。$w=1$ 对应普通条件分支。这里是每个时刻的引导构造，不能仅凭此断言所有时刻属于同一条前向扩散链。
+@F29 形状推算
+假设图像块不重叠、没有填充且两边都可整除。沿高有 $H/P$ 个起点，沿宽有 $W/P$ 个起点。块数相乘后，检查切块前后的元素数。
+= NP^2C=(H/P)(W/P)P^2C=HWC
+把每行与形状为 $P^2C\times D$ 的投影矩阵相乘，得到 $N\times D$。切块本身只重排元素，投影是否保留信息取决于矩阵的秩。
+@F30 自适应残差设计
+先用 B13 归一化，再让条件网络给出每个通道的缩放和偏移。用 $1+\gamma$ 参数化缩放，使零调制时保留标准化结果。
+= \gamma=\beta=0\Rightarrow u=\operatorname{LN}(h),\qquad g=0\Rightarrow h'=h
+给分支输出再乘门控向量并加回输入，便可在初始化时精确复现恒等映射。零门控时分支参数首步梯度为零，但门本身仍可通过分支输出获得梯度。
+@F31 旋转矩阵恒等式
+在一对通道上，令角度为位置乘频率。由三角函数和角公式及正交性可得
+= R_m=\begin{pmatrix}\cos m\omega&-\sin m\omega\\\sin m\omega&\cos m\omega\end{pmatrix},\quad R_m^\top=R_{-m},\quad R_aR_b=R_{a+b}
+把左边向量的转置展开，$q^\top R_m^\top R_nk=q^\top R_{-m+n}k$。每对通道可以使用不同频率，只需同一对查询和键使用一致的频率。
+@F32 预测误差换算
+真实噪声与预测噪声代入同一个带噪输入的反解式。相减后输入项抵消。
+= \hat x_0-x_0=\frac{x_t-b_t\hat\epsilon}{a_t}-\frac{x_t-b_t\epsilon}{a_t}=-\frac{b_t}{a_t}(\hat\epsilon-\epsilon)
+取二范数平方即得结论。对于信号与噪声均已标准化的情形，比例因子是信噪比的倒数。$a_t=0$ 时不能这样恢复原图。
+@F33 表征损失的几何解释
+把学生投影与教师特征分别归一化为单位向量 $u_i,v_i$。由内积展开平方距离。
+= \tfrac12\|u_i-v_i\|^2=\tfrac12(1+1-2u_i^\top v_i)=1-\cos(u_i,v_i)
+对位置取平均再乘超参数 $\lambda$，加到生成损失上即得该版本的 REPA。投影解决通道维度不同的问题，空间位置也需要先对齐。
+@F34 低秩分解
+若更新矩阵的列空间至多有 $r$ 维，选基向量组成 $B$，每一列的坐标组成 $A$，就能写成 $BA$。反过来，直接训练两个小矩阵便限制了更新的秩。
+= W'x=Wx+\frac{\alpha}{r}B(Ax),\qquad \frac{\#\mathrm{trainable}}{mn}=\frac{r(m+n)}{mn}
+先降到 $r$ 维再升回 $m$ 维。$\alpha/r$ 是缩放约定。只有当 $r(m+n)<mn$ 时，这两个矩阵才比原矩阵更省参数。
+@F35 一致性条件
+令 $\Phi_{s\leftarrow t}$ 表示沿同一条确定性 ODE 从 $t$ 积分到 $s$ 的映射。定义理想预测器为从任意位置回到近数据时刻 $\delta$ 的流映射。
+= F^*(x_t,t)=\Phi_{\delta\leftarrow t}(x_t)=\Phi_{\delta\leftarrow s}(\Phi_{s\leftarrow t}(x_t))=F^*(x_s,s)
+最后一步用到了轨迹的复合性质。当 $t=\delta$ 时流映射为恒等。训练用相邻点和目标网络近似这一等式，因此实际写作近似相等。
+@F36 评分模型与更新规则
+Elo 假设两者的预期得分比随评分差指数变化。比分尺度 400 是约定。令双方预期得分之和为 1。
+= \frac{E_A}{1-E_A}=10^{(R_A-R_B)/400}\quad\Rightarrow\quad E_A=(1+10^{(R_B-R_A)/400})^{-1}
+把实际得分 $S_A$ 当作二分类软标签，对交叉熵求导，得到 $\partial L/\partial R_A=(\ln10/400)(E_A-S_A)$。沿负梯度更新，把常数和学习率合并成 $K$，便得到常见的更新形式。
+@F37 高斯分布间的最优配对
+将两侧特征分别减去均值，记为 $X,Y$。展开平方距离并取期望，均值差之外只剩下
+= \operatorname{tr}(C_r+C_g)-2\mathbb E[X^\top Y]
+要最小化距离，就要最大化交叉项。先设协方差正定。对白化后的随机向量 $U=C_r^{-1/2}X$ 与 $V=C_g^{-1/2}Y$，任意单位方向投影都有单位方差。由柯西–施瓦茨不等式，$K=\mathbb E[VU^\top]$ 的最大奇异值不超过 1。
+对 $M=C_r^{1/2}C_g^{1/2}$ 做奇异值分解（SVD），写成 $P\Sigma Q^\top$。用迹的循环性质把交叉项写为
+= \mathbb E[X^\top Y]=\operatorname{tr}(MK)=\sum_i\Sigma_{ii}(Q^\top KP)_{ii}\le\sum_i\Sigma_{ii}
+取 $V=QP^\top U$，旋转保持标准高斯分布，且上界取到。奇异值之和等于 $\operatorname{tr}((MM^\top)^{1/2})$。代回并加上均值差平方即得 FID。奇异协方差可先加 $\varepsilon I$ 再取连续极限。
+@F38 分贝换算
+令一共有 $N$ 个像素通道值，误差视为噪声。用峰值幅度 $L$ 除以均方根误差得到幅度比。
+= \mathrm{MSE}=\frac1N\sum_i(x_i-y_i)^2,\qquad 20\log_{10}\frac{L}{\sqrt{\mathrm{MSE}}}=10\log_{10}\frac{L^2}{\mathrm{MSE}}
+幅度比平方才是功率比，因此两个写法等价。误差减半时增加 $10\log_{10}2$ 分贝。完全相同时 MSE 为零，按极限 PSNR 为正无穷。
+@F39 结构相似性的构造
+亮度比较采用 $(2ab+C)/(a^2+b^2+C)$，它等于 $1-(a-b)^2/(a^2+b^2+C)$。取 $a,b$ 为局部均值，就得到第一因子。另取标准差比较对比度，再用归一化协方差比较结构。
+= c=\frac{2\sigma_x\sigma_y+C_2}{\sigma_x^2+\sigma_y^2+C_2},\qquad s=\frac{\sigma_{xy}+C_3}{\sigma_x\sigma_y+C_3}
+令 $C_3=C_2/2$，则 $c$ 的分子恰为 $s$ 分母的两倍。乘积约分后再乘亮度项，得到正文的单位指数版本。窗口、权重与稳定常数都是设计选择。
+@F40 潜空间中的条件流匹配
+固定一对起点噪声和编码后的图像。把 F18 的终点换成 $E(x)$，对时间求导。
+= \dot z_t=-\epsilon+E(x),\quad v^*(z_t,t,c)=\mathbb E[E(x)-\epsilon|z_t,t,c]
+文本 $c$ 改变给定当前位置时各个终点的相对可能性。根据 B07，用可见的端点差训练网络，就能回归这个带文本条件的平均速度。
+@F41 时空复杂度
+把 F29 的二维切块沿时间轴再分成 $T/P_t$ 段。忽略边界填充，三轴块数相乘。对一个头，查询和键各有 $N$ 行，每个点积需要 $d$ 个分量。
+= QK^\top:\ (N\times d)(d\times N)\longrightarrow N\times N,\quad \mathrm{cost}=O(N^2d)
+乘上值矩阵还有同阶运算。固定块尺寸、通道数和空间分辨率，帧数翻倍则全注意力两两交互的计算量约为四倍。局部或分解注意力的增长规律不同。
+@F42 掩码交叉熵
+在给定受损序列和时间时，用各位置的分类分布分别预测原词。若采用条件独立的并行预测头，掩码部分的模型概率写成乘积。
+= p_\theta(x_0^{M_t}|x_t,t)=\prod_{i\in M_t}p_\theta(x_0^i|x_t,t)
+取负对数，乘积变为求和，每一项正好是 B12 的单标签交叉熵。真实词之间仍可相关。正文给出一个时间层级的目标，完整训练还要对掩码和时间抽样，权重依具体过程而定。

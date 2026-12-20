@@ -75,7 +75,7 @@ function render(){
  const target=/^F\d{2,}$/.test(j)&&topics[j]?.lecture===n?topics[j]:null
  document.title=d.title+' · '+meta.code
  $('main').innerHTML='<div class="row"><span class="eyebrow">LECTURE '+pad(n)+'　/　'+d.en+'</span><button onclick="view(1)"><small>'+counts[n-1]+' 页课件 ◧</small></button></div><h1>'+d.title+'</h1><p class="lead">'+d.intro+'</p>'+material()+
- d.parts.map((s,i)=>'<section id="s'+i+'"><h2><small>'+n+'.'+(i+1)+'</small>'+s.name+'</h2>'+s.body.map(x=>x.formula?eq(x)+lab(x.id):prose(x)).join('')+(i===0?'<figure><button onclick="view('+s.page+')"><img src="pages/'+n+'-'+s.page+'.jpg" width="1400" height="'+decks[n-1].heights[s.page-1]+'" style="height:auto" alt="'+s.name+' 原课件"></button></figure>':'')+'<div class="tools">'+slide(s.page)+'</div>'+background(s)+'</section>').join('')+
+ d.parts.map((s,i)=>'<section id="s'+i+'"><h2><small>'+n+'.'+(i+1)+'</small>'+s.name+'</h2>'+s.body.map(x=>x.formula?eq(x)+lab(x.id):prose(x)).join('')+(i===0?'<figure><button onclick="view('+s.page+')"><img src="pages/'+n+'-'+s.page+'.jpg" width="1400" height="'+decks[n-1].heights[s.page-1]+'" style="height:auto" alt="'+s.name+' 对照页"></button></figure>':'')+'<div class="tools">'+slide(s.page)+'</div>'+background(s)+'</section>').join('')+
  '<div class="row endlinks"><button id="done" class="primary" onclick="toggle()">'+label()+'</button><a href="#'+(n+1)+'">'+(n===last?'附录 · 背景知识与推导':'下一讲 · '+lessons[n].title)+' →</a></div><footer>'+meta.credit+'　／　中文学习笔记</footer>'
  $('nav').innerHTML='<b>本讲目录</b>'+d.parts.map((s,i)=>'<a href="#'+n+'-'+i+'">'+s.name+'</a>').join('')+'<button onclick="view(1)">▤　浏览全部课件</button>'
  if(resumeReader?.lecture===n)view(resumeReader.page)
@@ -250,7 +250,7 @@ function view(p){
  if(mounted!==key){
  mounted=key
  reader.innerHTML='<div class="row"><strong>第 '+n+' 讲 · '+d.title+'</strong><button aria-label="关闭课件" onclick="closeReader()">关闭 ×</button></div>'+
- '<div class="row controls"><div class="modes">'+['连续','单页','原 PDF'].map(m=>'<button data-mode="'+m+'" aria-pressed="'+(mode===m)+'" onclick="mode=this.dataset.mode;view(page)">'+(isCode()&&m==='原 PDF'?'排版 PDF':m)+'</button>').join('')+'</div>'+
+ '<div class="row controls"><div class="modes">'+['连续','单页','原 PDF'].map(m=>'<button data-mode="'+m+'" aria-pressed="'+(mode===m)+'" onclick="mode=this.dataset.mode;view(page)">'+([3,7].includes(n)&&m==='原 PDF'?'导读 PDF':m)+'</button>').join('')+'</div>'+
  (mode==='原 PDF'?'':'<div class="row"><button aria-label="缩小" onclick="setZoom(zoom-.25)">−</button><button id="zoomValue" title="恢复原始比例" onclick="setZoom(1)">'+zoom*100+'%</button><button aria-label="放大" onclick="setZoom(zoom+.25)">＋</button></div>')+'</div>'+
  (mode==='原 PDF'?'<iframe title="第 '+n+' 讲原 PDF"></iframe>':'<div class="sheet" style="--zoom:'+zoom*100+'%" tabindex="0" aria-label="课件页面"></div>')+
  '<div class="row pager"><button id="prev" onclick="view(page-1)">← 上页</button><form onsubmit="event.preventDefault();this.elements.num.blur();view(this.elements.num.value)"><input id="num" name="num" aria-label="页码" type="number" min="1" max="'+counts[n-1]+'"> / '+counts[n-1]+' <button>跳转</button></form><button id="next" onclick="view(page+1)">下页 →</button></div>'+
@@ -314,26 +314,17 @@ onhashchange=render;onscroll=highlight;onresize=()=>{document.body.classList.rem
 document.addEventListener('click',e=>{if(e.target.closest('aside a')){document.body.classList.remove('open');showSide()}})
 render()
 
-function isCode(){return [1,2,6,7,10,12,13,14,17].includes(n)}
 function material(){
- const py=isCode()
- const file='lectures/lecture_'+pad(n)+(py?'.py':'.pdf')
- return '<div class="material">'+(py?'Python 讲义 · 静态排版页':'原版幻灯片')+'　<a href="'+file+'">'+(py?'查看源码':'打开 PDF')+'</a>　<a href="https://cs336.stanford.edu/'+(py?'lectures/?trace=lecture_'+pad(n):'')+'" target="_blank" rel="noopener">课程官网 ↗</a></div>'
+ const kind=[3,7].includes(n)?'自编导读 · 官网未附课件':'讲者原稿'
+ return '<div class="material">'+kind+'　<a href="slides/lecture'+n+'.pdf">打开 PDF</a>　<a href="https://web.stanford.edu/class/cs25/" target="_blank" rel="noopener">课程官网 ↗</a></div>'
 }
 function lab(id){
- const spec={
-  F03:['训练词元（亿）',1,100,20,'固定一亿参数，持续算力 100 TFLOP/s'],
-  F13:['上下文长度（词元）',256,16384,2048,'单请求 · 12 层 · 4 个键值头 · 头宽 64 · BF16'],
-  F19:['相似度（%）',0,100,50,'固定 2 带，每带 2 行，假设各行独立']
- }[id]
- if(!spec)return ''
- const [label,min,max,value,caption]=spec
- return '<div class="lab"><b>动手试算</b><label>'+label+'<input type="range" min="'+min+'" max="'+max+'" step="'+(id==='F13'?256:1)+'" value="'+value+'" oninput="this.parentNode.nextElementSibling.textContent=estimate(\''+id+'\',+this.value)"></label><output>'+estimate(id,value)+'</output><small>'+caption+'</small></div>'
+ if(id!=='F01')return ''
+ return '<div class="lab"><label>两个注意力分数之差<input type="range" min="-5" max="5" step="0.1" value="0" oninput="this.nextElementSibling.textContent=weights(this.value)"><output>'+weights(0)+'</output></label></div>'
 }
-function estimate(id,v){
- if(id==='F03')return v+' 亿词元 → 约 '+(v/6).toFixed(2)+' 小时'
- if(id==='F13')return v+' 个词元 → '+(v*3/256)+' MiB'
- return v+'% 相似度 → '+((1-(1-(v/100)**2)**2)*100).toFixed(2)+'% 入选概率'
+function weights(v){
+ const w=100/(1+Math.exp(-v))
+ return v+' → 权重 '+w.toFixed(1)+'% 与 '+(100-w).toFixed(1)+'%'
 }
 if(typeof window!=='undefined'){
  const key=storage+'-position'

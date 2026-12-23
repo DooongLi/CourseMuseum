@@ -52,6 +52,11 @@ function renderAppendix(id){
 }
 
 function prose(text){
+ const marker=text.match(/^〔回放 (\d+)〕/)
+ if(marker&&typeof lectureIds!=='undefined'){
+  const t=+marker[1]
+  return '<p>'+text.slice(marker[0].length)+' <a class="replay" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v='+lectureIds[n-1]+'&t='+t+'s">▶ 课堂回放 '+pairedReader.format(t)+'</a></p>'
+ }
  return '<p>'+text.replace(/（([A-Za-z][^）]*)）/g,'<span class="english" lang="en">（$1）</span>')+'</p>'
 }
 function walkthrough(id){
@@ -170,7 +175,7 @@ try{
 function splitSize(value){
  const vertical=narrow(),key=vertical?'tall':'wide'
  const size=vertical?innerHeight:innerWidth
- const min=vertical?Math.max(30,Math.min(50,22500/size)):Math.max(25,35000/size)
+ const min=vertical?Math.max(30,Math.min(50,22500/size),mode==='单页'?Math.min(72,59000/size):0):Math.max(25,35000/size)
  const max=vertical?Math.max(min,Math.min(72,100-19000/size)):Math.min(75,100-(sideOffset+Math.max(365,340+size*.06))*100/size)
  const pct=clamp(value??shares[key],min,max)
  if(value!=null)shares[key]=pct
@@ -221,6 +226,7 @@ splitter.onkeydown=e=>{
  rememberSize()
 }
 function closeReader(){
+ pairedReader.close()
  keepPosition(()=>{
  reader.hidden=true
  reader.innerHTML=''
@@ -234,10 +240,14 @@ function syncPage(p){
  $('#next').disabled=p===counts[n-1]
  $('#num').value=p
  $('#sectionPicker').selectedIndex=0
+ pairedReader.sync()
 }
 function setZoom(z){
  zoom=clamp(z,.5,3)
- keepPosition(()=>$('.sheet').style.setProperty('--zoom',zoom*100+'%'))
+ keepPosition(()=>{
+  $('.sheet').style.setProperty('--zoom',zoom*100+'%')
+  $('.sheet').style.setProperty('--zoom-factor',zoom)
+ })
  $('#zoomValue').textContent=zoom*100+'%'
 }
 function view(p){
@@ -249,12 +259,14 @@ function view(p){
  const key=n+'-'+mode
  if(mounted!==key){
  mounted=key
+ splitSize()
  reader.innerHTML='<div class="row"><strong>第 '+n+' 讲 · '+d.title+'</strong><button aria-label="关闭课件" onclick="closeReader()">关闭 ×</button></div>'+
  '<div class="row controls"><div class="modes">'+['连续','单页','原 PDF'].map(m=>'<button data-mode="'+m+'" aria-pressed="'+(mode===m)+'" onclick="mode=this.dataset.mode;view(page)">'+([3,7].includes(n)&&m==='原 PDF'?'导读 PDF':m)+'</button>').join('')+'</div>'+
  (mode==='原 PDF'?'':'<div class="row"><button aria-label="缩小" onclick="setZoom(zoom-.25)">−</button><button id="zoomValue" title="恢复原始比例" onclick="setZoom(1)">'+zoom*100+'%</button><button aria-label="放大" onclick="setZoom(zoom+.25)">＋</button></div>')+'</div>'+
- (mode==='原 PDF'?'<iframe title="第 '+n+' 讲原 PDF"></iframe>':'<div class="sheet" style="--zoom:'+zoom*100+'%" tabindex="0" aria-label="课件页面"></div>')+
+ (mode==='原 PDF'?'<iframe title="第 '+n+' 讲原 PDF"></iframe>':'<div class="sheet" style="--zoom-factor:'+zoom+';--zoom:'+zoom*100+'%" tabindex="0" aria-label="课件页面"></div>')+
  '<div class="row pager"><button id="prev" onclick="view(page-1)">← 上页</button><form onsubmit="event.preventDefault();this.elements.num.blur();view(this.elements.num.value)"><input id="num" name="num" aria-label="页码" type="number" min="1" max="'+counts[n-1]+'"> / '+counts[n-1]+' <button>跳转</button></form><button id="next" onclick="view(page+1)">下页 →</button></div>'+
  '<select id="sectionPicker" aria-label="按知识点跳转" onchange="view(this.value)"><option disabled selected>按知识点跳转</option>'+d.parts.map(s=>'<option value="'+s.page+'">P.'+s.page+'　'+s.name+'</option>').join('')+'</select>'
+ pairedReader.mount()
  if(mode==='连续'){
  const list=$('.sheet')
  list.classList.add('continuous')
@@ -278,7 +290,10 @@ function view(p){
  $('#reader iframe').src='slides/lecture'+n+'.pdf#page='+page+'&view=FitH'
  }else{
  const sheet=$('.sheet')
- if(mode==='单页')sheet.innerHTML=pageImage(page)
+ if(mode==='单页'){
+  sheet.style.setProperty('--paper-height',decks[n-1].heights[page-1])
+  sheet.innerHTML=pageImage(page)
+ }
  const item=sheet.children[mode==='连续'?page-1:0]
  item.querySelector('img').loading='eager'
  sheet.scrollTop=item.offsetTop

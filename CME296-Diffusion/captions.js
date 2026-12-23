@@ -108,34 +108,3 @@ function syncChapter(force=false){
  status.textContent=(subtitles.has(n)?'本地导入':source.file.endsWith('.srt')?'英文字幕':'英文文字稿')+' · 本章 '+list.childElementCount+' 条'
  list.scrollTop=0
 }
-
-// Keep the slide and the translation in separate scroll regions.
-function showPageCaptions(sheet){
- let block=$('#pageCaptions')
- if(!block){
-  block=document.createElement('section')
-  block.id='pageCaptions'
-  block.setAttribute('aria-label','本页中英字幕')
-  block.innerHTML='<div class="row"><strong>中英字幕</strong><small>机器翻译 · 按主题估算页码</small></div><div class="lines" tabindex="0"></div>'
-  sheet.after(block)
- }
- const lines=block.querySelector('.lines')
- lines.replaceChildren()
- for(const [t,en,zh] of bilingual[n-1][page-1]){
-  const pair=document.createElement('div')
-  const link=document.createElement('a')
-  link.href='https://www.youtube.com/watch?v='+recordings[n-1].id+'&t='+Math.floor(t)+'s'
-  link.target='_blank'
-  link.rel='noopener'
-  link.textContent=timestamp(t)
-  link.title='从这里播放讲解'
-  const translation=document.createElement('p')
-  translation.textContent=zh
-  const original=document.createElement('p')
-  original.lang='en'
-  original.textContent=en
-  pair.append(link,translation,original)
-  lines.append(pair)
- }
- lines.scrollTop=0
-}

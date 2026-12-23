@@ -51,6 +51,11 @@ function renderAppendix(id){
 }
 
 function prose(text){
+ const marker=text.match(/^〔回放 (\d+)〕/)
+ if(marker&&typeof lectureIds!=='undefined'){
+  const t=+marker[1]
+  return '<p>'+text.slice(marker[0].length)+' <a class="replay" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v='+lectureIds[n-1]+'&t='+t+'s">▶ 课堂回放 '+pairedReader.format(t)+'</a></p>'
+ }
  return '<p>'+text.replace(/（([A-Za-z][^）]*)）/g,'<span class="english" lang="en">（$1）</span>')+'</p>'
 }
 function walkthrough(id){
@@ -153,6 +158,7 @@ splitter.onkeydown=e=>{
  rememberSize()
 }
 function closeReader(){
+ pairedReader.close()
  keepPosition(()=>{
  reader.hidden=true
  reader.innerHTML=''
@@ -166,6 +172,7 @@ function syncPage(p){
  $('#next').disabled=p===counts[n-1]
  $('#num').value=p
  $('#sectionPicker').selectedIndex=0
+ pairedReader.sync()
  syncChapter()
 }
 function setZoom(z){
@@ -194,6 +201,7 @@ function view(p){
  '<div class="row pager"><button id="prev" onclick="view(page-1)">← 上页</button><form onsubmit="event.preventDefault();this.elements.num.blur();view(this.elements.num.value)"><input id="num" name="num" aria-label="页码" type="number" min="1" max="'+counts[n-1]+'"> / '+counts[n-1]+' <button>跳转</button></form><button id="next" onclick="view(page+1)">下页 →</button></div>'+
  '<select id="sectionPicker" aria-label="按知识点跳转" onchange="view(this.value)"><option disabled selected>按知识点跳转</option>'+d.parts.map(s=>'<option value="'+s.page+'">P.'+s.page+'　'+s.name+'</option>').join('')+'</select>'
  mountCaptions()
+ pairedReader.mount()
  if(mode==='连续'){
  const list=$('.sheet')
  list.classList.add('continuous')
@@ -219,7 +227,7 @@ function view(p){
  const sheet=$('.sheet')
  if(mode==='单页'){
   sheet.innerHTML=pageImage(page)
-  showPageCaptions(sheet)
+
  }
  const item=sheet.children[mode==='连续'?page-1:0]
  item.querySelector('img').loading='eager'

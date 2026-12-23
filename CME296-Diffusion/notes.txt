@@ -35,6 +35,7 @@
 = \hat x_0=\frac{x_t-\sqrt{1-\bar\alpha_t}\hat\epsilon}{\sqrt{\bar\alpha_t}},\quad x_s=\sqrt{\bar\alpha_s}\hat x_0+\sqrt{1-\bar\alpha_s-\sigma^2}\hat\epsilon+\sigma z,\quad s<t
 ! 跨步生成|左式从当前状态扣掉估计噪声 $\hat\epsilon$，得到原图估计 $\hat x_0$。右式按目标时刻 $s$ 的比例重新混合它们。$\sigma$ 控制新噪声 $z$ 的份额，必须满足 $\sigma^2\leq 1-\bar\alpha_s$。
 取 σ 为零就得到 DDIM 的确定性采样（Deterministic Sampling）。固定初始噪声和时间表就能复现轨迹。跨越更大的时间间隔可减少调用，但预测方向在途中可能变化。下一讲用微分方程分析这种误差。
+〔回放 6341〕课堂推导先保留各时刻加噪后的边缘分布，再改变时间步之间的关联。这样仍能用原先训练的去噪器，却可以选一条确定性的反向路径。固定起始噪声后，确定性 DDIM 的中间步骤不再另抽随机噪声。
 ?训练时为什么不用真的跑完前向链？|独立高斯的线性组合仍是高斯。累计系数确定条件均值和方差，一次采样就能得到相同的单时刻分布。
 #分数匹配与微分方程|Score · SDE · ODE|上一讲的噪声预测器其实学到了概率密度的局部几何。用它可以构造随机和确定性两种采样器。
 @24 分数函数与 Langevin 动力学|分数函数 Score Function；对数密度 Log Density；朗之万动力学 Langevin Dynamics
@@ -49,6 +50,7 @@
 对原图积分并求导，可知条件分数在给定带噪点后的平均就是边缘分数。因此用条件标签做回归，最优解也能估计真正需要的量。
 = \nabla\log p_t(x_t)=-\mathbb E[\epsilon|x_t]/b_t
 ! 从噪声预测换算分数|$p_t$ 是混合所有原图之后的带噪密度。给定同一个 $x_t$，把可能的噪声按条件概率平均，再取负并除以 $b_t$，就得到它的分数。比如某一维预测均值为 0.2、噪声标准差为 0.5，对应分数就是 −0.4。
+〔回放 2169〕比较两个损失时，可以先把与模型参数无关的项移到一旁。只要对参数求导后得到相同的更新方向，损失数值即使不同，也能用更容易计算的目标训练分数网络。
 @51 多尺度噪声与 NCSN|噪声条件分数网络 Noise Conditional Score Network (NCSN)；退火朗之万动力学 Annealed Langevin Dynamics
 低噪声保留细节，两个峰之间却几乎没有训练样本。高噪声让不同峰相互重叠，便于估计全局方向。噪声条件分数网络（Noise Conditional Score Network，NCSN）用同一个网络接收不同噪声尺度。
 退火朗之万动力学（Annealed Langevin Dynamics）先在大噪声层多次更新，再逐层减小噪声和步长。DDPM 的信号会衰减，原始加性噪声方案保留信号幅度，换算分数时要用各自的噪声标准差。
@@ -80,6 +82,7 @@ DPM-Solver 利用扩散 ODE 的半线性结构。令 λ 为信噪比（Signal-to
 = \dot x_t=v_t(x_t),\qquad\partial_t p_t+\nabla\cdot(p_tv_t)=0
 ! 同一运动的两个视角|$\dot x_t$ 是单个样本的瞬时速度。$p_t v_t$ 是概率通量，表示有多少概率质量在移动。某处通量散度为正，流出多于流入，因此该处的密度随时间下降。
 左式用速度场（Velocity Field）描述单个粒子的运动，右式是连续性方程（Continuity Equation）。小区域内质量的减少等于净流出量。要算的是密度乘速度的散度（Divergence）。即使速度处处相同，高密度区平移经过时局部质量仍会改变。分数描述密度朝哪边增长，速度描述粒子实际朝哪边运动。
+〔回放 1050〕讲者把速度场比作自动驾驶汽车收到的行驶指令。输入当前位置和时刻，输出这一刻往哪里走、走多快。若同一路口在早晚高峰的指令不同，光靠一张静态限速图就无法描述这个速度场。
 @44 为一对端点画直线|线性插值 Linear Interpolation；条件概率路径 Conditional Probability Path；条件向量场 Conditional Vector Field
 从高斯抽 z，从训练集抽 y。对两个端点做线性插值（Linear Interpolation）。固定目标 y 后，把每个噪声点沿直线送往它。沿这条条件概率路径（Conditional Probability Path），各时刻的分布是逐渐收缩的高斯，终点收成一个点。
 = x_t=(1-t)z+ty,\quad\dot x_t=y-z=\frac{y-x_t}{1-t}\quad(t<1)
@@ -114,6 +117,7 @@ DPM-Solver 利用扩散 ODE 的半线性结构。令 λ 为信噪比（Signal-to
 = -{\rm ELBO}=\mathbb E_{q_\phi}[-\log p_\psi(x|z)]+D_{\rm KL}(q_\phi(z|x)\|\mathcal N(0,I))
 ! VAE 的重建与正则|$q_\phi$ 表示编码器给出的潜变量分布，$p_\psi$ 描述解码器从潜变量还原图像的概率模型。最小化第一项鼓励准确重建，最小化第二项让每张图的编码分布接近标准高斯。
 第一项保留内容，第二项约束编码分布。与第一讲对照，这次隐藏变量是压缩表示，推断分布也需要学习。
+〔回放 3278〕像素误差较低的重建图仍可能发糊。课上给解码器加了第二种反馈，让判别器区分真实图和重建图。解码器因此有动力补回更逼真的纹理。至于这些细节是否忠于原图，还要看重建约束。
 @58 潜空间扩散 LDM|潜扩散模型 Latent Diffusion Model (LDM)；潜空间 Latent Space；重建损失 Reconstruction Loss；感知损失 Perceptual Loss；对抗损失 Adversarial Loss
 像素平方误差容易平均掉不确定的纹理。感知损失（Perceptual Loss）比较预训练网络的特征，对抗损失（Adversarial Loss）让判别器监督局部真实感。结合重建损失（Reconstruction Loss）和 KL 正则，可以在压缩率与细节间取舍。
 训练潜扩散模型（Latent Diffusion Model，LDM）时，先训练编解码器，再把真实图编码成潜变量，在潜空间（Latent Space）训练扩散或流模型。文生图推理从潜空间噪声开始，最后只需解码一次。宽高各缩小 8 倍，空间位置只剩 1/64，通道数还需另算。编码时丢失的小字细节也会限制最终质量。
@@ -147,6 +151,7 @@ DPM-Solver 利用扩散 ODE 的半线性结构。令 λ 为信噪比（Signal-to
 = N=HW/P^2,\quad (H,W,C)\to(N,P^2C)\to(N,D)
 ! 从网格到序列|$H,W,C$ 分别是高、宽和通道数。假设高宽都能被块边长 $P$ 整除，每块有 $P^2C$ 个数，一共 $N$ 块。线性投影只把每块的特征长度改成 $D$，块数保持不变。
 例如 32 × 32 × 4 的潜变量，块边长取 2 得到 256 个长度为 16 的向量。若块边长减半，序列长度增至四倍，全注意力矩阵增至十六倍。
+〔回放 3714〕读 DiT 的消融实验时，把模型大小和图像分块大小放在两条轴上。只改一条轴时，课上展示的收益有限。同时扩大模型、减小图像块后，模型既有更多容量，也能读到更细的空间信息，代价是序列更长。
 @72 adaLN-Zero 的条件注入机制|自适应层归一化 Adaptive Layer Normalization (adaLN)；零初始化 Zero Initialization；门控 Gating；残差连接 Residual Connection
 自适应层归一化（Adaptive Layer Normalization，adaLN）让条件决定如何调整特征。时间和类别嵌入合并为条件 c，经小网络产生逐通道缩放、偏移和门控（Gating）系数。对自注意力与前馈层分别做一次。
 = u=(1+\gamma(c))\odot{\rm LN}(h)+\beta(c),\qquad h'=h+g(c)\odot F(u)
@@ -170,6 +175,7 @@ DPM-Solver 利用扩散 ODE 的半线性结构。令 λ 为信噪比（Signal-to
 = x_t=a_tx_0+b_t\epsilon,\qquad\|\hat x_0-x_0\|^2=\frac{b_t^2}{a_t^2}\|\hat\epsilon-\epsilon\|^2
 ! 预测目标改变误差权重|固定 $x_t$，当 $a_t\ne0$ 时，用预测噪声反解原图，误差幅度会乘上 $|b_t/a_t|$。例如噪声系数是信号系数的 3 倍，原图平方误差就是噪声平方误差的 9 倍。
 做时间步采样（Timestep Sampling）时，均匀抽取时间并不保证每类难度都得到足够训练。把正态变量经 sigmoid 映射到单位区间得到对数几率正态分布（Logit-Normal Distribution），调均值和方差能集中训练中间时刻。高分辨率存在更多冗余，常向更强噪声移动。先核对时间方向。
+〔回放 2405〕课堂先假设一块区域内的像素具有同一个真实值，噪声彼此独立。对 n 个观测取平均，噪声的标准差会缩小到原来的 1/√n。由此可见，在这个简化例子里，分辨率升高后即使单个像素的噪声不变，恢复共同信号也会更容易。
 @38 表征对齐 REPA|表征对齐 Representation Alignment (REPA)；余弦相似度 Cosine Similarity
 如果生成网络还要从零学会识别图中物体，早期训练会很慢。表征对齐（Representation Alignment，REPA）用冻结视觉编码器读取干净图像，将生成器中间层的带噪块特征投影到教师空间，用余弦相似度（Cosine Similarity）逐位置衡量两组特征的方向是否一致。
 = L=L_{\rm gen}+\lambda\,\mathbb E_i[1-\cos(P(h_i),f_i(x_0))]
@@ -217,6 +223,7 @@ CLIPScore 用图文嵌入的余弦相似度衡量图文对齐（Image–Text Ali
 = {\rm SSIM}=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)}
 ! 局部结构是否一致|$x,y$ 是对应的两个小窗口。含均值 $\mu$ 的部分比较亮度，含方差和协方差 $\sigma_{xy}$ 的部分比较对比度与结构。常数 $C_1,C_2$ 防止暗区或平坦区的分母接近零。相同窗口的结果为 1。
 学习感知图像块相似度（Learned Perceptual Image Patch Similarity，LPIPS）对多层归一化视觉特征的差异加权，越低表示感知上越相近。轻微平移可能使像素误差很大，却保留语义。编辑任务还应分开评价改动区与保留区。
+〔回放 3217〕把两个局部图块并排放，均值反映亮度，像素波动反映对比度，协方差反映两块中明暗起伏是否同步。把其中一块的像素顺序打乱，均值和方差仍可保持不变，结构项却会变化。
 @107 多模态模型当裁判|多模态大语言模型 Multimodal Large Language Model (MLLM)；视觉问答 Visual Question Answering (VQA)；文本到图像忠实度 Text-to-Image Faithfulness (TIFA)
 在多模态大语言模型（Multimodal Large Language Model，MLLM）中，视觉编码器输出可作为解码器的交叉注意力输入，也能投影成视觉 token 与文字共同送入解码器。这使模型可以完成视觉问答（Visual Question Answering，VQA）任务。
 文本到图像忠实度（Text-to-Image Faithfulness，TIFA）指标把描述拆成问答并统计正确率。VQAScore 读取模型对图文是否相符回答“是”的概率。VIEScore 用明确量表分别判断语义与感知质量。
@@ -247,6 +254,7 @@ LongText-Bench 关注图中文字的准确性，可借助光学字符识别（Op
 = M_t=\{i:x_t^i={\rm MASK}\},\quad L_t=-\sum_{i\in M_t}\log p_\theta(x_0^i|x_t,t)
 ! 只监督被遮住的词|$M_t$ 收集当前所有掩码位置。对每个位置 $i$，模型根据受损序列 $x_t$ 预测原词 $x_0^i$ 的概率。把正确词的负对数概率相加，模型越确信正确答案，损失就越小。
 这里给出单一噪声水平的简化损失。推理时从掩码开始，并行预测多个位置，按置信度保留部分结果，再预测剩余位置。代码中间补全（Fill-in-the-Middle，FIM）尤其适合利用两侧上下文。
+〔回放 5542〕一轮同时填入多个词元后，下一轮可以随机选位置重新遮住，也可以优先遮住模型最没把握的位置。后者把已经较可靠的词留作上下文，让其余位置有机会根据新信息改写。
 @105 新方法的成本与效果评估|并行解码 Parallel Decoding；混合架构 Hybrid Architecture；计算预算 Compute Budget
 并行解码（Parallel Decoding）通过同时填多个词减少串行轮数，但每轮可能要处理整段序列。比较自回归和扩散时应固定长度、硬件和质量目标，并考虑训练成本。混合架构（Hybrid Architecture）可把块间顺序生成和块内并行恢复结合。
 面对一篇新论文，先写出它操作的表示、端点与预测目标，再画出网络和采样步骤。最后核对训练数据质量、计算预算（Compute Budget）、可信度与滥用风险。这样就能定位改动发生在哪一讲，以及需要哪些对照实验。

@@ -11,7 +11,7 @@ set innerHTML(s){this.html=s;this.children=[...s.matchAll(/class="paper"/g)].map
 }
 const document={querySelector:s=>nodes[s]??=fake(),body:fake(),querySelectorAll:()=>[],addEventListener(){}}
 document.querySelector('input[type=range]').value=36
-eval(fs.readFileSync('course.js','utf8')+'\n'+fs.readFileSync('app.js','utf8')+`
+eval(fs.readFileSync('paired.js','utf8')+'\n'+fs.readFileSync('course.js','utf8')+'\n'+fs.readFileSync('app.js','utf8')+`
 location.hash='#'+appendix;render()
 const html=$('main').innerHTML
 assert(!html.includes('undefined'))

@@ -19,3 +19,11 @@ node scripts/check.cjs .
 python3 scripts/code.py code-pdf
 python3 scripts/prepare.py new-site $(ls lectures/lecture_??.pdf code-pdf/lecture_??.pdf | sort -t_ -k2n)
 ```
+
+## 视频讲解与校正
+
+“单页”在课件下显示中英字幕。“连续”中点“字幕对照”，左侧滚动课件，右侧阅读整讲。滚动字幕会暂停跟随，点“跟随本页”可重新定位。翻到需要调整的页面，在右边选“设为本页开头”，校正按视频保存在当前浏览器。第 1 页从开头开始。点击时间跳到原视频，也可下载中英文本。
+
+英文来自 Stanford 2026 年对应课程的 YouTube 文字稿。中文经机器翻译、规则校订和重点句人工复核。页码结合原稿、视频时间和关键词估算，跳页或板书时请结合前后文阅读。正文中的“课堂回放”链接对应补充内容的原始讲解。
+
+source/videos.json 保存视频、页码锚点和人工改译。bilingual.js 包含可直接离线使用的英文、中文与时间。修改文稿后执行常规构建不会覆盖字幕。处理新录音与重做分页请参阅仓库 .agents/skills/course-slides-site。

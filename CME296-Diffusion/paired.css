@@ -1,0 +1,40 @@
+#pairToggle,#pairedPanel button{font-size:13px;color:var(--green);padding:4px 8px;border:1px solid #bad6cd;border-radius:6px;background:white}
+#pairToggle[aria-pressed=true],#pairedPanel #followCues[aria-pressed=true]{background:var(--green);color:white}
+#reader:has(#pairedPanel){gap:7px;padding-block:12px}
+#reader:has(#pairedGrid){inset:0;width:100%;height:100dvh;z-index:12;padding:12px 2vw}
+body:has(#pairedGrid){overflow:hidden}
+body:has(#pairedGrid) #splitter,#reader:has(#pairedGrid) #captions{display:none}
+#reader #pairedGrid{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,59fr) minmax(300px,41fr);grid-template-rows:minmax(0,1fr);gap:16px}
+#pairedGrid .sheet{height:100%;min-height:0}
+#reader #pairedPanel{display:flex;flex-direction:column;gap:5px;min-height:0;min-width:0;flex:1 0 150px}
+#pairedPanel strong{font-size:14px;color:var(--green)}
+#pairedPanel small{font-size:12px;color:#526863}
+#pairedPanel .lines{position:relative;overflow:auto;overscroll-behavior:contain;background:white;border:1px solid var(--line);border-radius:9px}
+#pairedGrid .lines{flex:1;padding-bottom:30vh}
+#pairedPanel .lines>div{display:grid;grid-template-columns:66px minmax(0,1fr);gap:4px 8px;padding:12px;border-bottom:1px solid var(--line)}
+#pairedPanel .matched{background:#e2f3ec;box-shadow:inset 3px 0 var(--green)}
+#pairedPanel a,.replay{font-size:13px;color:var(--green);font-variant-numeric:tabular-nums;line-height:24px}
+#pairedPanel a:hover,.replay:hover{text-decoration:underline}
+#pairedPanel p{grid-column:2;margin:0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+#pairedPanel [lang=en]{font-size:14px;color:#526663;line-height:1.5}
+#pairedPanel .lines button{grid-column:2;justify-self:end;font-size:12px;padding:1px 6px}
+#reader:has(>#pairedPanel) .sheet{container-type:size;aspect-ratio:1400/var(--paper-height,788);flex:0 1 auto}
+#reader:has(>#pairedPanel) .paper{padding:0;width:min(var(--zoom),calc(100cqh * 1400 / var(--paper-height,788) * var(--zoom-factor,1)))}
+#reader:has(>#pairedPanel) .paper small{display:none}
+#reader:has(>#pairedPanel) .paper img{display:block}
+#reader:has(>#pairedPanel) #captions{margin:0;padding:4px 9px;background:transparent}
+#reader .controls{flex-wrap:wrap}
+@media(max-width:760px){
+ #reader:has(#pairedPanel){gap:4px;padding-block:8px}
+ #reader #pairedPanel{flex-basis:135px}
+ #pairedPanel .lines>div{grid-template-columns:54px minmax(0,1fr);padding:7px;gap:3px 5px}
+ #pairedPanel p{font-size:14px}
+ #pairedPanel [lang=en],#pairedPanel a{font-size:12px}
+ #reader #pairedGrid{gap:5px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #pairedGrid #pairedPanel .row{flex-wrap:wrap;gap:3px}
+ #pairedGrid #pairedPanel .lines>div{display:flex;flex-direction:column}
+ #pairedGrid #pairedPanel button{font-size:11px;padding:2px 4px}
+ #pairedGrid #pairedPanel small{font-size:11px}
+ #reader #pairToggle{font-size:12px;padding:4px}
+}
+#pairedPanel.first-page .lines button{display:none}
